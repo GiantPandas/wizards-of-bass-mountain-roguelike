@@ -2,6 +2,8 @@ import { CharacterBody3D } from 'draum';
 import * as THREE from 'three';
 import bulletScene from '../scenes/bullet.scene.js';
 import { DOORS } from './arena_layout.js';
+import { sfx } from './audio.js';
+import { fx } from './particles.js';
 
 // Every shape in the game: what it looks like, how tough it is and how it fights.
 // The director spawns these by kind; bosses carry their attack list.
@@ -202,8 +204,20 @@ export class Enemy extends CharacterBody3D {
       const b = home && home.nearestFree(this.position);
       if (b && Math.hypot(b.x - this.position.x, b.z - this.position.z) < this.radius + 0.5) {
         this.carry = home.grab(b.index);
-        this.door = this.position.x < 0 ? 0 : 1;
-        this.tree.playSound('steal', { at: this.globalPosition });
+        // run for the nearest of the four gates
+        let bestDoor = 0;
+        let bestD = Infinity;
+        for (let i = 0; i < DOORS.length; i++) {
+          const dd = (DOORS[i].x - this.position.x) ** 2 + (DOORS[i].z - this.position.z) ** 2;
+          if (dd < bestD) {
+            bestD = dd;
+            bestDoor = i;
+          }
+        }
+        this.door = bestDoor;
+        sfx(this.tree, 'steal', { at: this.globalPosition });
+        const fxn = fx(this.tree);
+        if (fxn) fxn.burst(this.globalPosition.x, 0.7, this.globalPosition.z, { color: '#ff9ad5', count: 10, speed: 3.5, life: 0.45 });
       }
     }
   }
@@ -261,7 +275,7 @@ export class Enemy extends CharacterBody3D {
             const a = (i / n) * Math.PI * 2 + this.attackIndex;
             this.spawnBullet({ x: Math.sin(a), z: Math.cos(a) }, 5.5);
           }
-          this.tree.playSound('boss', { at: this.globalPosition, volume: 0.4 });
+          sfx(this.tree, 'boss', { at: this.globalPosition, volume: 0.4 });
           this.attackT = 3.2;
         } else if (attack === 'spiral') {
           this.spiralT = 2.4;
@@ -319,13 +333,23 @@ export class Enemy extends CharacterBody3D {
     this.flash = 0.12;
     const push = this.boss ? 0.4 : 2.2;
     this.knock = { x: dir.x * push, z: dir.z * push };
-    this.tree.playSound('hit', { at: this.globalPosition, volume: 0.4 });
+    sfx(this.tree, 'hit', { at: this.globalPosition, volume: 0.4 });
     if (this.hp <= 0) this.die();
   }
 
   die() {
     this.emit('died', { pos: { x: this.position.x, z: this.position.z }, boss: this.boss, kind: this.kind });
-    this.tree.playSound(this.boss ? 'explode' : 'die', { at: this.globalPosition });
+    sfx(this.tree, this.boss ? 'explode' : 'die', { at: this.globalPosition });
+    // the shape comes apart in its own colour; bosses go out with a bang and a white core
+    const fxn = fx(this.tree);
+    if (fxn) {
+      const p = this.globalPosition;
+      fxn.burst(p.x, 0.6, p.z, {
+        color: this.color, count: this.boss ? 70 : 16,
+        speed: this.boss ? 9 : 5.5, life: this.boss ? 1.1 : 0.5, grav: 8,
+      });
+      if (this.boss) fxn.burst(p.x, 0.8, p.z, { color: '#ffffff', count: 30, speed: 6, life: 0.7, grav: 6 });
+    }
     if (this.carry) this.home()?.release(this.carry.index); // a slain thief drops the baby back
     this.queueFree();
   }

@@ -1,6 +1,8 @@
 import { CharacterBody3D, Input } from 'draum';
 import * as THREE from 'three';
 import bulletScene from '../scenes/bullet.scene.js';
+import { sfx } from './audio.js';
+import { fx } from './particles.js';
 
 // The weapons chests can hand out. Each one changes how the circle looks and how it shoots.
 export const WEAPONS = {
@@ -23,6 +25,10 @@ export class Wizard extends CharacterBody3D {
   dashMax = 1;
   dashCharges = 1;
   dashRegen = 2.4;
+  // stacking weapon traits: every pick adds, nothing is ever replaced
+  spreadStacks = 0;      // +2 shots per volley each
+  bounceStacks = 0;      // +2 wall bounces each
+  boomStacks = 0;        // +1 heavy sub-bass pulse per volley each
 
   fireCd = 0;
   invuln = 0;
@@ -130,6 +136,15 @@ export class Wizard extends CharacterBody3D {
     if (playable) {
       if (firing && this.fireCd <= 0) this.shoot();
       if (Input.isActionJustPressed('dash') && this.dashCharges > 0 && this.dashTime <= 0) this.startDash();
+      // a streak of sparkles trails the wizard while dashing
+      if (this.dashTime > 0) {
+        const fxn = fx(this.tree);
+        if (fxn) {
+          fxn.burst(this.globalPosition.x - this.aim.x * 0.5, 0.4, this.globalPosition.z - this.aim.z * 0.5, {
+            color: WEAPONS[this.weapon].color, count: 2, speed: 1.2, life: 0.3, drag: 5, grav: 2,
+          });
+        }
+      }
       // touching a shape hurts: the shapes do not get to walk through the wizard
       for (const e of this.tree.getNodesInGroup('enemy')) {
         const dx = e.globalPosition.x - this.globalPosition.x;
@@ -194,26 +209,46 @@ export class Wizard extends CharacterBody3D {
     const w = WEAPONS[this.weapon];
     this.fireCd = w.interval / this.fireRate;
     const base = Math.atan2(this.aim.x, this.aim.z);
-    for (const s of w.shots) {
-      const a = base + s.angle;
-      const dir = { x: Math.sin(a), z: Math.cos(a) };
-      const b = bulletScene.instantiate({
-        position: [this.globalPosition.x + dir.x * 0.6, 0.5, this.globalPosition.z + dir.z * 0.6],
-        dirX: dir.x,
-        dirZ: dir.z,
-        speed: s.speed ?? 14,
-        damage: this.damage,
-        hostile: false,
-        bounces: w.bounces,
-        pierce: this.pierce,
-        life: s.life ?? 1.6,
-        color: w.color,
-      });
-      this.getParent().addChild(b);
+    // the volley: the base shot plus two more per Spread stack in a widening fan
+    const n = 1 + this.spreadStacks * 2;
+    for (let i = 0; i < n; i++) {
+      const angle = base + (i - (n - 1) / 2) * 0.24;
+      this.spawnShot(angle, w.color, 14, 1.6, this.damage, 0.16);
     }
-    this.tree.playSound('shoot', { at: this.globalPosition, volume: 0.5 });
+    // each Bass Cannon stack adds a heavy sub pulse beside the volley
+    for (let k = 0; k < this.boomStacks; k++) {
+      const side = k % 2 === 0 ? 1 : -1;
+      const angle = base + side * 0.45 * Math.floor(k / 2 + 1);
+      this.spawnShot(angle, WEAPONS.boomstick.color, 10, 0.8, this.damage, 0.3);
+    }
+    sfx(this.tree, 'shoot', { at: this.globalPosition, volume: 0.5 });
+    const fxn = fx(this.tree);
+    if (fxn) {
+      fxn.burst(this.globalPosition.x + this.aim.x * 0.6, 0.5, this.globalPosition.z + this.aim.z * 0.6, {
+        color: w.color, count: 3, speed: 2.2, life: 0.18, drag: 7, grav: 4,
+      });
+    }
     this.muzzleMesh.scale.setScalar(1.35);
     this.after(0.06, () => this.muzzleMesh.scale.setScalar(1));
+  }
+
+  /** one projectile of the volley, in the direction the angle points */
+  spawnShot(angle, color, speed, life, damage, radius) {
+    const dir = { x: Math.sin(angle), z: Math.cos(angle) };
+    const b = bulletScene.instantiate({
+      position: [this.globalPosition.x + dir.x * 0.6, 0.5, this.globalPosition.z + dir.z * 0.6],
+      dirX: dir.x,
+      dirZ: dir.z,
+      speed,
+      damage,
+      hostile: false,
+      bounces: this.bounceStacks * 2,
+      pierce: this.pierce,
+      life,
+      color,
+      radius,
+    });
+    this.getParent().addChild(b);
   }
 
   startDash() {
@@ -230,7 +265,7 @@ export class Wizard extends CharacterBody3D {
     this.dashCharges--;
     if (this.dashCharges < this.dashMax) this.regenT = this.dashRegen;
     this.invuln = Math.max(this.invuln, 0.24);
-    this.tree.playSound('dash', { at: this.globalPosition, volume: 0.6 });
+    sfx(this.tree, 'dash', { at: this.globalPosition, volume: 0.6 });
   }
 
   /** take a hit: the shield eats one first, then invulnerability frames and a knockback */
@@ -239,7 +274,9 @@ export class Wizard extends CharacterBody3D {
     if (this.shieldCharges > 0) {
       this.shieldCharges--;
       this.invuln = 0.7;
-      this.tree.playSound('hit', { at: this.globalPosition });
+      sfx(this.tree, 'hit', { at: this.globalPosition });
+      const fxn = fx(this.tree);
+      if (fxn) fxn.burst(this.globalPosition.x, 0.6, this.globalPosition.z, { color: '#6fd8ff', count: 12, speed: 4.5, life: 0.4 });
       this.syncHud();
       return;
     }
@@ -252,7 +289,9 @@ export class Wizard extends CharacterBody3D {
       this.knock.x = (dx / n) * 7;
       this.knock.z = (dz / n) * 7;
     }
-    this.tree.playSound('hurt', { at: this.globalPosition });
+    sfx(this.tree, 'hurt', { at: this.globalPosition });
+    const fxn = fx(this.tree);
+    if (fxn) fxn.burst(this.globalPosition.x, 0.6, this.globalPosition.z, { color: '#ff4f8a', count: 16, speed: 6, life: 0.5 });
     this.syncHud();
     if (this.hp <= 0) {
       const dir = this._dir;
@@ -260,14 +299,12 @@ export class Wizard extends CharacterBody3D {
     }
   }
 
-  setWeapon(id) {
-    this.weapon = id;
-    const w = WEAPONS[id];
-    this.ringMat.color.set(w.color);
-    this.ringMat.emissive.set(w.color);
-    this.muzzleMat.color.set(w.color);
-    this.muzzleMat.emissive.set(w.color);
-    this.syncHud();
+  /** tint the ring and muzzle to a weapon mod's colour as it is picked up */
+  tint(color) {
+    this.ringMat.color.set(color);
+    this.ringMat.emissive.set(color);
+    this.muzzleMat.color.set(color);
+    this.muzzleMat.emissive.set(color);
   }
 
   syncHud() {
@@ -277,7 +314,11 @@ export class Wizard extends CharacterBody3D {
     ui.show('#shieldBadge', this.shieldCharges > 0);
     if (this.shieldCharges > 0) ui.set('#shieldBadge', `◍×${this.shieldCharges}`);
     const w = WEAPONS[this.weapon];
-    ui.set('#weaponBadge', `${w.icon} ${w.name}`);
+    let badge = `${w.icon} ${w.name}`;
+    if (this.spreadStacks) badge += `  ✳×${this.spreadStacks}`;
+    if (this.bounceStacks) badge += `  ↩×${this.bounceStacks}`;
+    if (this.boomStacks) badge += `  ✹×${this.boomStacks}`;
+    ui.set('#weaponBadge', badge);
   }
 }
 

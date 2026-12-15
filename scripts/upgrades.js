@@ -1,10 +1,11 @@
 import { WEAPONS } from './wizard.js';
 
 // What chests offer. Normal rewards come from every wave; great ones from mini bosses.
+// Weapon mods stack: every pick adds its trait forever, nothing replaces anything else.
 const NORMAL = [
-  { id: 'w-spread', name: WEAPONS.spread.name, icon: WEAPONS.spread.icon, desc: 'Fire three shots at once!', weapon: 'spread' },
-  { id: 'w-ricochet', name: WEAPONS.ricochet.name, icon: WEAPONS.ricochet.icon, desc: 'Your shots bounce off walls!', weapon: 'ricochet' },
-  { id: 'w-boomstick', name: WEAPONS.boomstick.name, icon: WEAPONS.boomstick.icon, desc: 'A close-range blast that shreds.', weapon: 'boomstick' },
+  { id: 'w-spread', name: WEAPONS.spread.name, icon: WEAPONS.spread.icon, desc: 'Two more shots in every volley! Stacks.', max: 3, apply: (w) => { w.spreadStacks += 1; w.tint(WEAPONS.spread.color); } },
+  { id: 'w-ricochet', name: WEAPONS.ricochet.name, icon: WEAPONS.ricochet.icon, desc: 'Your shots bounce off walls two more times! Stacks.', max: 4, apply: (w) => { w.bounceStacks += 1; w.tint(WEAPONS.ricochet.color); } },
+  { id: 'w-boomstick', name: WEAPONS.boomstick.name, icon: WEAPONS.boomstick.icon, desc: 'A heavy sub-bass pulse joins every volley! Stacks.', max: 3, apply: (w) => { w.boomStacks += 1; w.tint(WEAPONS.boomstick.color); } },
   { id: 'rate', name: 'Fire Rate', icon: '⚡', desc: '+20% fire rate!', max: 5, apply: (w) => { w.fireRate *= 1.2; } },
   { id: 'damage', name: 'Power', icon: '✚', desc: '+1 damage on every shot.', max: 4, apply: (w) => { w.damage += 1; } },
   { id: 'speed', name: 'Swift Boots', icon: '»', desc: '+10% move speed.', max: 4, apply: (w) => { w.speed *= 1.1; } },
@@ -25,16 +26,11 @@ const GREAT = [
 
 /** Three distinct offers the wizard has not maxed out yet. */
 export function rollUpgrades(tree, counts, great) {
-  const pool = (great ? GREAT : NORMAL).filter((u) => {
-    if (u.weapon && counts[u.id]) return false; // already carries that weapon
-    if (u.max && (counts[u.id] ?? 0) >= u.max) return false;
-    return true;
-  });
+  const pool = (great ? GREAT : NORMAL).filter((u) => !u.max || (counts[u.id] ?? 0) < u.max);
   const wrapped = pool.map((u) => ({
     ...u,
     apply: (w) => {
-      if (u.apply) u.apply(w);
-      if (u.weapon) w.setWeapon(u.weapon);
+      u.apply(w);
       w.syncHud();
     },
   }));

@@ -4,6 +4,8 @@ import chestScene from '../scenes/chest.scene.js';
 import { KINDS } from './enemy.js';
 import { rollUpgrades } from './upgrades.js';
 import { ROOM, DOORS } from './arena_layout.js';
+import { sfx } from './audio.js';
+import { fx } from './particles.js';
 
 const WAVES = 20;
 
@@ -17,6 +19,7 @@ export class WaveDirector extends Node3D {
   counts = {}; // upgrade ids taken, so maxed ones stop being offered
   bossNode = null;
   lastKill = null;
+  chestNode = null;
 
   ready() {
     this.ui = this.tree.ui;
@@ -70,17 +73,17 @@ export class WaveDirector extends Node3D {
     this.spawnT = 0.5;
     if (n >= WAVES) {
       this.banner('Round 20 — The Grand Deca!');
-      this.tree.playSound('boss');
+      sfx(this.tree, 'boss');
       this.spawnBoss('deca');
     } else if (n % 5 === 0) {
       const kind = n === 5 ? 'subwoofer' : n === 10 ? 'equalizer' : 'amplifier';
       this.banner(`Wave ${n} — Mini Boss!`);
-      this.tree.playSound('boss');
+      sfx(this.tree, 'boss');
       this.spawnBoss(kind);
-      for (let i = 0; i < 2 + Math.floor(n / 5); i++) this.queue.push({ kind: 'spark', door: i % 2, gap: 1.4 });
+      for (let i = 0; i < 2 + Math.floor(n / 5); i++) this.queue.push({ kind: 'spark', door: i % DOORS.length, gap: 1.4 });
     } else {
       this.banner(`Wave ${n}`);
-      this.tree.playSound('wave');
+      sfx(this.tree, 'wave');
       const count = Math.min(26, 3 + Math.floor(n * 1.5));
       const pool = ['spark'];
       if (n >= 2) pool.push('block');
@@ -90,7 +93,7 @@ export class WaveDirector extends Node3D {
       for (let i = 0; i < count; i++) {
         this.queue.push({
           kind: this.tree.random.pick(pool),
-          door: this.tree.random.chance(0.5) ? 0 : 1,
+          door: this.tree.random.randiRange(0, DOORS.length - 1),
           gap,
           hpScale: 1 + (n - 1) * 0.05,
         });
@@ -122,7 +125,14 @@ export class WaveDirector extends Node3D {
 
   spawnBoss(kind) {
     const k = KINDS[kind];
-    const e = enemyScene.instantiate({ position: [DOORS[1].x, 0.6, 0], ...k, kind });
+    // the boss comes through a gate and materialises just inside the room on that gate's axis,
+    // big enough shapes and all: never wedged in a hallway wall
+    const d = DOORS[this.wave % DOORS.length];
+    const pos =
+      Math.abs(d.x) > Math.abs(d.z)
+        ? { x: Math.sign(d.x) * (ROOM.maxX - 3), z: 0 }
+        : { x: 0, z: Math.sign(d.z) * (ROOM.maxZ - 3) };
+    const e = enemyScene.instantiate({ position: [pos.x, 0.6, pos.z], ...k, kind });
     e.on('died', (info) => this.onEnemyDied(info));
     this.bossNode = e;
     this.getParent().addChild(e);
@@ -151,6 +161,7 @@ export class WaveDirector extends Node3D {
     const z = Math.min(Math.max(p.z, ROOM.minZ + 1.5), ROOM.maxZ - 1.5);
     const c = chestScene.instantiate({ position: [x, 0, z] });
     c.on('opened', () => this.openMenu(this.wave % 5 === 0 && this.wave < WAVES));
+    this.chestNode = c;
     this.getParent().addChild(c);
   }
 
@@ -200,7 +211,20 @@ export class WaveDirector extends Node3D {
     const u = this.menu.picks[i];
     u.apply(this.tree.getFirstNodeInGroup('player'));
     this.counts[u.id] = (this.counts[u.id] ?? 0) + 1;
-    this.tree.playSound('pick');
+    sfx(this.tree, 'pick');
+    // the looted chest is done: clear it away so they do not stack up in the room
+    if (this.chestNode) {
+      this.chestNode.queueFree();
+      this.chestNode = null;
+    }
+    // confetti over the wizard for the new power
+    const p = this.tree.getFirstNodeInGroup('player');
+    const fxn = fx(this.tree);
+    if (p && fxn) {
+      for (const [color, dx] of [['#ffd23e', -0.6], ['#ff9ad5', 0], ['#6fd8ff', 0.6]]) {
+        fxn.burst(p.globalPosition.x + dx, 1, p.globalPosition.z, { color, count: 12, speed: 5, life: 0.8, grav: 7 });
+      }
+    }
     this.ui.show('#upgrade', false);
     this.state = 'between';
     this.after(1.4, () => this.beginWave(this.wave + 1));
@@ -211,7 +235,7 @@ export class WaveDirector extends Node3D {
     this.state = 'over';
     this.ui.set('#gameoverReason', `${reason} You fell on wave ${this.wave} with ${this.kills} shapes beaten.`);
     this.ui.show('#gameover', true);
-    this.tree.playSound('lose');
+    sfx(this.tree, 'lose');
   }
 
   victory() {
@@ -219,7 +243,7 @@ export class WaveDirector extends Node3D {
     this.state = 'won';
     this.ui.set('#winStats', `All ${WAVES} waves held · ${this.kills} shapes beaten · the baby circles are safe.`);
     this.ui.show('#win', true);
-    this.tree.playSound('win');
+    sfx(this.tree, 'win');
     this.after(4, () => this.tree.quit('won'));
   }
 

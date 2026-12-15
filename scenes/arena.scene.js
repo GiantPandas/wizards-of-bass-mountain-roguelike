@@ -1,18 +1,31 @@
 import { node, Node3D, StaticBody3D, CollisionShape3D, MeshInstance3D, OmniLight3D } from 'draum';
 import { Torch } from '../scripts/torch.js';
-import { ROOM, TABLES, BARRELS, CRATES, TABLE_SIZE } from '../scripts/arena_layout.js';
+import { TABLES, BARRELS, CRATES, TABLE_SIZE } from '../scripts/arena_layout.js';
 
-// The dungeon room: stone floor, two hallway stubs with glowing portals in the side walls,
+// The dungeon room: stone floor, four hallway stubs with glowing portals in the walls,
 // tables and barrels to hide behind, torches on the walls. Positions come from arena_layout.
-const floorMat = { map: 'textures/floor.png', repeat: [7.5, 5], roughness: 0.95 };
-const hallFloorMat = { map: 'textures/floor.png', repeat: [1.6, 1], roughness: 0.95 };
-const wallMat = (u) => ({ map: 'textures/wall.png', repeat: [u, 0.6], roughness: 0.9 });
+// Walls are drawn as a textured band plus a top cap (and posts at every end) so no face is
+// stretched: each face gets bricks that stay about a metre wide however long the wall is.
+const floorMat = { map: 'textures/floor.png', repeat: [6.5, 4], roughness: 0.95 };
+const hallFloorMat = { map: 'textures/floor.png', repeat: [1.25, 1], roughness: 0.95 };
 const woodMat = { map: 'textures/wood.png', repeat: [1.3, 0.6], roughness: 0.75 };
 
-function wall(name, position, size, repeat) {
+function wall(name, position, size) {
+  const [w, h, d] = size;
+  const bandH = 2.1;
+  const long = w >= d; // the axis the wall runs along
+  const runLen = long ? w : d;
+  const thick = long ? d : w;
+  const bandMat = { map: 'textures/wall.png', repeat: [runLen / 4, bandH / 4], roughness: 0.9 };
+  const capMat = { map: 'textures/wall.png', repeat: [thick / 4, runLen / 4], roughness: 0.9 };
+  const postMat = { map: 'textures/wall.png', repeat: [0.27, 0.6], roughness: 0.9 };
+  const end = long ? w / 2 - 0.53 : d / 2 - 0.53;
   return node(StaticBody3D, { name, position }, [
     node(CollisionShape3D, { shape: 'box', size }),
-    node(MeshInstance3D, { mesh: { shape: 'box', size }, material: wallMat(repeat) }),
+    node(MeshInstance3D, { mesh: { shape: 'box', size: [w, bandH, d] }, material: bandMat, position: [0, -0.15, 0] }),
+    node(MeshInstance3D, { mesh: { shape: 'box', size: [w + 0.15, 0.3, d + 0.15] }, material: capMat, position: [0, 1.05, 0] }),
+    node(MeshInstance3D, { mesh: { shape: 'box', size: [1.06, 2.4, 1.06] }, material: postMat, position: long ? [-end, 0, 0] : [0, 0, -end] }),
+    node(MeshInstance3D, { mesh: { shape: 'box', size: [1.06, 2.4, 1.06] }, material: postMat, position: long ? [end, 0, 0] : [0, 0, end] }),
   ]);
 }
 
@@ -41,52 +54,77 @@ function crate(i) {
   ]);
 }
 
+function portal(name, position, size, lightPosition) {
+  return [
+    node(MeshInstance3D, { name, mesh: { shape: 'box', size }, material: { color: '#a44cff', emissive: '#a44cff', emissiveIntensity: 2.4 }, position }),
+    node(OmniLight3D, { name: `${name}Light`, color: '#9a4fff', energy: 4.5, range: 11, position: lightPosition }),
+  ];
+}
+
 export default node(Node3D, { name: 'Arena' }, [
-  // ground the characters walk on, main room and both hallways
+  // ground the characters walk on: room and four halls
   node(StaticBody3D, { name: 'Ground', position: [0, -0.5, 0] }, [
-    node(CollisionShape3D, { shape: 'box', size: [32, 1, 22] }),
+    node(CollisionShape3D, { shape: 'box', size: [26, 1, 16] }),
   ]),
-  node(StaticBody3D, { name: 'GroundWestHall', position: [-17.5, -0.5, 0] }, [
-    node(CollisionShape3D, { shape: 'box', size: [7, 1, 6] }),
+  node(StaticBody3D, { name: 'GroundWestHall', position: [-14.5, -0.5, 0] }, [
+    node(CollisionShape3D, { shape: 'box', size: [6, 1, 6] }),
   ]),
-  node(StaticBody3D, { name: 'GroundEastHall', position: [17.5, -0.5, 0] }, [
-    node(CollisionShape3D, { shape: 'box', size: [7, 1, 6] }),
+  node(StaticBody3D, { name: 'GroundEastHall', position: [14.5, -0.5, 0] }, [
+    node(CollisionShape3D, { shape: 'box', size: [6, 1, 6] }),
+  ]),
+  node(StaticBody3D, { name: 'GroundNorthHall', position: [0, -0.5, -9.5] }, [
+    node(CollisionShape3D, { shape: 'box', size: [6, 1, 6] }),
+  ]),
+  node(StaticBody3D, { name: 'GroundSouthHall', position: [0, -0.5, 9.5] }, [
+    node(CollisionShape3D, { shape: 'box', size: [6, 1, 6] }),
   ]),
 
   // floors and the rug under the pedestal
-  node(MeshInstance3D, { name: 'Floor', mesh: { shape: 'plane', size: [30, 20] }, material: floorMat }),
-  node(MeshInstance3D, { name: 'FloorWest', mesh: { shape: 'plane', size: [6.5, 4] }, material: hallFloorMat, position: [-17.2, 0, 0] }),
-  node(MeshInstance3D, { name: 'FloorEast', mesh: { shape: 'plane', size: [6.5, 4] }, material: hallFloorMat, position: [17.2, 0, 0] }),
-  node(MeshInstance3D, { name: 'Rug', mesh: { shape: 'plane', size: [11, 8] }, material: { map: 'textures/rug.png', roughness: 1 }, position: [0, 0.02, 0] }),
+  node(MeshInstance3D, { name: 'Floor', mesh: { shape: 'plane', size: [26, 16] }, material: floorMat }),
+  // hallway floors sit 1 cm under the room floor where they overlap at the gate mouths,
+  // so nothing z-fights and there is no hole in any threshold
+  node(MeshInstance3D, { name: 'FloorWest', mesh: { shape: 'plane', size: [5, 4] }, material: hallFloorMat, position: [-14.5, -0.01, 0] }),
+  node(MeshInstance3D, { name: 'FloorEast', mesh: { shape: 'plane', size: [5, 4] }, material: hallFloorMat, position: [14.5, -0.01, 0] }),
+  node(MeshInstance3D, { name: 'FloorNorth', mesh: { shape: 'plane', size: [4, 5] }, material: hallFloorMat, position: [0, -0.01, -9.5] }),
+  node(MeshInstance3D, { name: 'FloorSouth', mesh: { shape: 'plane', size: [4, 5] }, material: hallFloorMat, position: [0, -0.01, 9.5] }),
+  node(MeshInstance3D, { name: 'Rug', mesh: { shape: 'plane', size: [9, 6] }, material: { map: 'textures/rug.png', roughness: 1 }, position: [0, 0.02, 0] }),
 
-  // the room's walls, with a gap in each side wall for a hallway
-  wall('WallNorth', [0, 1.2, -9.5], [30, 2.4, 1], 7.5),
-  wall('WallSouth', [0, 1.2, 9.5], [30, 2.4, 1], 7.5),
-  wall('WallWestNorth', [-14.5, 1.2, -6], [1, 2.4, 8], 2),
-  wall('WallWestSouth', [-14.5, 1.2, 6], [1, 2.4, 8], 2),
-  wall('WallEastNorth', [14.5, 1.2, -6], [1, 2.4, 8], 2),
-  wall('WallEastSouth', [14.5, 1.2, 6], [1, 2.4, 8], 2),
+  // the room's walls, with a gate gap in every side
+  wall('WallNorthWest', [-7, 1.2, -7.5], [10, 2.4, 1]),
+  wall('WallNorthEast', [7, 1.2, -7.5], [10, 2.4, 1]),
+  wall('WallSouthWest', [-7, 1.2, 7.5], [10, 2.4, 1]),
+  wall('WallSouthEast', [7, 1.2, 7.5], [10, 2.4, 1]),
+  wall('WallWestNorth', [-12.5, 1.2, -4.5], [1, 2.4, 5]),
+  wall('WallWestSouth', [-12.5, 1.2, 4.5], [1, 2.4, 5]),
+  wall('WallEastNorth', [12.5, 1.2, -4.5], [1, 2.4, 5]),
+  wall('WallEastSouth', [12.5, 1.2, 4.5], [1, 2.4, 5]),
 
-  // the two hallways: side walls, end caps and the purple portals at their mouths
-  wall('HallWestSideNorth', [-17.25, 1.2, -2.5], [6.5, 2.4, 1], 1.6),
-  wall('HallWestSideSouth', [-17.25, 1.2, 2.5], [6.5, 2.4, 1], 1.6),
-  wall('HallEastSideNorth', [17.25, 1.2, -2.5], [6.5, 2.4, 1], 1.6),
-  wall('HallEastSideSouth', [17.25, 1.2, 2.5], [6.5, 2.4, 1], 1.6),
-  wall('HallWestEnd', [-20.5, 1.2, 0], [1, 2.4, 6], 1.5),
-  wall('HallEastEnd', [20.5, 1.2, 0], [1, 2.4, 6], 1.5),
-  node(MeshInstance3D, { name: 'PortalWest', mesh: { shape: 'box', size: [0.35, 2.2, 4.2] }, material: { color: '#a44cff', emissive: '#a44cff', emissiveIntensity: 2.4 }, position: [-19.85, 1.1, 0] }),
-  node(MeshInstance3D, { name: 'PortalEast', mesh: { shape: 'box', size: [0.35, 2.2, 4.2] }, material: { color: '#a44cff', emissive: '#a44cff', emissiveIntensity: 2.4 }, position: [19.85, 1.1, 0] }),
-  node(OmniLight3D, { name: 'PortalLightWest', color: '#9a4fff', energy: 4.5, range: 11, position: [-18, 1.6, 0] }),
-  node(OmniLight3D, { name: 'PortalLightEast', color: '#9a4fff', energy: 4.5, range: 11, position: [18, 1.6, 0] }),
+  // the four hallways: side walls, end caps and glowing portals at their mouths
+  wall('HallWestSideNorth', [-14.5, 1.2, -2.5], [5, 2.4, 1]),
+  wall('HallWestSideSouth', [-14.5, 1.2, 2.5], [5, 2.4, 1]),
+  wall('HallEastSideNorth', [14.5, 1.2, -2.5], [5, 2.4, 1]),
+  wall('HallEastSideSouth', [14.5, 1.2, 2.5], [5, 2.4, 1]),
+  wall('HallNorthSideWest', [-2.5, 1.2, -9.5], [1, 2.4, 5]),
+  wall('HallNorthSideEast', [2.5, 1.2, -9.5], [1, 2.4, 5]),
+  wall('HallSouthSideWest', [-2.5, 1.2, 9.5], [1, 2.4, 5]),
+  wall('HallSouthSideEast', [2.5, 1.2, 9.5], [1, 2.4, 5]),
+  wall('HallWestEnd', [-17.5, 1.2, 0], [1, 2.4, 5]),
+  wall('HallEastEnd', [17.5, 1.2, 0], [1, 2.4, 5]),
+  wall('HallNorthEnd', [0, 1.2, -12.5], [5, 2.4, 1]),
+  wall('HallSouthEnd', [0, 1.2, 12.5], [5, 2.4, 1]),
+  ...portal('PortalWest', [-16.85, 1.1, 0], [0.35, 2.2, 4.2], [-15, 1.6, 0]),
+  ...portal('PortalEast', [16.85, 1.1, 0], [0.35, 2.2, 4.2], [15, 1.6, 0]),
+  ...portal('PortalNorth', [0, 1.1, -11.85], [4.2, 2.2, 0.35], [0, 1.6, -10]),
+  ...portal('PortalSouth', [0, 1.1, 11.85], [4.2, 2.2, 0.35], [0, 1.6, 10]),
 
   // tables to hide behind, barrels and crates along the walls
   table(0), table(1), table(2), table(3), table(4), table(5),
   barrel(0), barrel(1), barrel(2), barrel(3), barrel(4), barrel(5),
   crate(0), crate(1),
 
-  // torches on the north and south walls
-  node(Torch, { name: 'Torch0', position: [-8, 0, -8.7] }),
-  node(Torch, { name: 'Torch1', position: [8, 0, -8.7] }),
-  node(Torch, { name: 'Torch2', position: [-8, 0, 8.7] }),
-  node(Torch, { name: 'Torch3', position: [8, 0, 8.7] }),
+  // torches on the north and south walls, clear of the gates
+  node(Torch, { name: 'Torch0', position: [-6, 0, -6.7] }),
+  node(Torch, { name: 'Torch1', position: [6, 0, -6.7] }),
+  node(Torch, { name: 'Torch2', position: [-6, 0, 6.7] }),
+  node(Torch, { name: 'Torch3', position: [6, 0, 6.7] }),
 ]);

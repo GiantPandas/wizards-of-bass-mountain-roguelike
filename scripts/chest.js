@@ -1,5 +1,7 @@
 import { Area3D } from 'draum';
 import * as THREE from 'three';
+import { sfx } from './audio.js';
+import { fx } from './particles.js';
 
 /** The reward chest the last shape of a wave drops: touch it and the upgrade menu opens. */
 export class Chest extends Area3D {
@@ -18,7 +20,9 @@ export class Chest extends Area3D {
       if (this.opened || !body.inGroup('player')) return;
       this.opened = true;
       this.$('Trigger').disabled = true;
-      this.tree.playSound('chest', { at: this.globalPosition });
+      sfx(this.tree, 'chest', { at: this.globalPosition });
+      const fxn = fx(this.tree);
+      if (fxn) fxn.burst(this.globalPosition.x, 0.7, this.globalPosition.z, { color: '#ffd23e', count: 26, speed: 5, life: 0.9, grav: 11 });
       this.emit('opened', this.globalPosition);
     });
   }
