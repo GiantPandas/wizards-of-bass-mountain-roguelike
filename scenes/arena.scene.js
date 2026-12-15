@@ -1,6 +1,6 @@
 import { node, Node3D, StaticBody3D, CollisionShape3D, MeshInstance3D, OmniLight3D } from 'draum';
 import { Torch } from '../scripts/torch.js';
-import { TABLES, BARRELS, CRATES, TABLE_SIZE } from '../scripts/arena_layout.js';
+import { TABLES, BARRELS, CRATES, PILLARS, TABLE_SIZE } from '../scripts/arena_layout.js';
 
 // The dungeon room: stone floor, four hallway stubs with glowing portals in the walls,
 // tables and barrels to hide behind, torches on the walls. Positions come from arena_layout.
@@ -51,6 +51,17 @@ function crate(i) {
   return node(StaticBody3D, { name: `Crate${i}`, position: [c.x, 0, c.z] }, [
     node(CollisionShape3D, { shape: 'box', size: [0.9, 0.9, 0.9], position: [0, 0.45, 0] }),
     node(MeshInstance3D, { mesh: { shape: 'box', size: [0.9, 0.9, 0.9] }, material: { map: 'textures/wood.png', repeat: [0.45, 0.45], roughness: 0.8 }, position: [0, 0.45, 0] }),
+  ]);
+}
+
+// stone pillar: floor-to-ceiling block, cover for shots and line of sight
+function pillar(i) {
+  const p = PILLARS[i];
+  const size = [p.w, 2.4, p.d];
+  return node(StaticBody3D, { name: `Pillar${i}`, position: [p.x, 0, p.z] }, [
+    node(CollisionShape3D, { shape: 'box', size, position: [0, 1.2, 0] }),
+    node(MeshInstance3D, { mesh: { shape: 'box', size }, material: { map: 'textures/wall.png', repeat: [Math.max(p.w, p.d) / 4, 0.6], roughness: 0.9 }, position: [0, 1.2, 0] }),
+    node(MeshInstance3D, { mesh: { shape: 'box', size: [p.w + 0.2, 0.22, p.d + 0.2] }, material: { map: 'textures/wall.png', repeat: [Math.max(p.w, p.d) / 4, 0.1], roughness: 0.9 }, position: [0, 2.35, 0] }),
   ]);
 }
 
@@ -117,10 +128,11 @@ export default node(Node3D, { name: 'Arena' }, [
   ...portal('PortalNorth', [0, 1.1, -11.85], [4.2, 2.2, 0.35], [0, 1.6, -10]),
   ...portal('PortalSouth', [0, 1.1, 11.85], [4.2, 2.2, 0.35], [0, 1.6, 10]),
 
-  // tables to hide behind, barrels and crates along the walls
-  table(0), table(1), table(2), table(3), table(4), table(5),
-  barrel(0), barrel(1), barrel(2), barrel(3), barrel(4), barrel(5),
-  crate(0), crate(1),
+  // whatever this layout's cover is: tables, barrels, crates and stone pillars
+  ...TABLES.map((_, i) => table(i)),
+  ...BARRELS.map((_, i) => barrel(i)),
+  ...CRATES.map((_, i) => crate(i)),
+  ...PILLARS.map((_, i) => pillar(i)),
 
   // torches on the north and south walls, clear of the gates
   node(Torch, { name: 'Torch0', position: [-6, 0, -6.7] }),

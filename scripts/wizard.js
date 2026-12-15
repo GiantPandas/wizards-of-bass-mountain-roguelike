@@ -29,6 +29,14 @@ export class Wizard extends CharacterBody3D {
   spreadStacks = 0;      // +2 shots per volley each
   bounceStacks = 0;      // +2 wall bounces each
   boomStacks = 0;        // +1 heavy sub-bass pulse per volley each
+  frostStacks = 0;       // rounds chill shapes: half speed for longer
+  emberStacks = 0;       // rounds set shapes alight: damage ticks after the hit
+  seekerStacks = 0;      // rounds bend toward the nearest shape in flight
+  splitterStacks = 0;    // rounds crack open into two children when they bite
+  chainStacks = 0;       // hits arc lightning onto extra shapes nearby
+  orbitals = 0;          // guardian orbs circling and biting on contact
+  orbMeshes = [];
+  orbCd = [];
 
   fireCd = 0;
   invuln = 0;
@@ -158,6 +166,7 @@ export class Wizard extends CharacterBody3D {
           break;
         }
       }
+      this.updateOrbitals(dt);
     }
     // face the aim, blink while invulnerable, keep the shield bubble in step with charges
     this.rig.rotation.y = Math.atan2(this.aim.x, this.aim.z);
@@ -212,17 +221,23 @@ export class Wizard extends CharacterBody3D {
     const w = WEAPONS[this.weapon];
     this.fireCd = w.interval / this.fireRate;
     const base = Math.atan2(this.aim.x, this.aim.z);
+    // the element in the volley: embers burn, frost chills, plain rounds stay plain
+    const el = this.emberStacks
+      ? { color: '#ff8a4f', style: 'ember', burn: true }
+      : this.frostStacks
+        ? { color: '#9fe8ff', style: 'crystal', burn: false }
+        : { color: w.color, style: 'orb', burn: false };
     // the volley: the base shot plus two more per Spread stack in a widening fan
     const n = 1 + this.spreadStacks * 2;
     for (let i = 0; i < n; i++) {
       const angle = base + (i - (n - 1) / 2) * 0.24;
-      this.spawnShot(angle, w.color, 14, 1.6, this.damage, 0.16);
+      this.spawnShot(angle, el.color, 14, 1.6, this.damage, 0.16, el.style, el.burn);
     }
     // each Bass Cannon stack adds a heavy sub pulse beside the volley
     for (let k = 0; k < this.boomStacks; k++) {
       const side = k % 2 === 0 ? 1 : -1;
       const angle = base + side * 0.45 * Math.floor(k / 2 + 1);
-      this.spawnShot(angle, WEAPONS.boomstick.color, 10, 0.8, this.damage, 0.3);
+      this.spawnShot(angle, WEAPONS.boomstick.color, 10, 0.8, this.damage, 0.3, 'pulse', el.burn);
     }
     sfx(this.tree, 'shoot', { at: this.globalPosition, volume: 0.5 });
     const fxn = fx(this.tree);
@@ -236,7 +251,7 @@ export class Wizard extends CharacterBody3D {
   }
 
   /** one projectile of the volley, in the direction the angle points */
-  spawnShot(angle, color, speed, life, damage, radius) {
+  spawnShot(angle, color, speed, life, damage, radius, style = 'orb', burn = false) {
     const dir = { x: Math.sin(angle), z: Math.cos(angle) };
     const b = bulletScene.instantiate({
       position: [this.globalPosition.x + dir.x * 0.6, 0.5, this.globalPosition.z + dir.z * 0.6],
@@ -250,8 +265,48 @@ export class Wizard extends CharacterBody3D {
       life,
       color,
       radius,
+      style,
+      burn,
+      slow: this.frostStacks > 0 && !burn ? 1.2 + this.frostStacks * 0.5 : 0,
+      homing: this.seekerStacks > 0 ? 2 + this.seekerStacks : 0,
+      splits: this.splitterStacks,
+      chain: this.chainStacks,
     });
     this.getParent().addChild(b);
+  }
+
+  /** guardian orbs circle the wizard and bite shapes on contact, one bite per half second each */
+  updateOrbitals(dt) {
+    while (this.orbMeshes.length < this.orbitals) {
+      this.orbMat ??= new THREE.MeshBasicMaterial({ color: '#c9b8ff', toneMapped: false });
+      const m = new THREE.Mesh(new THREE.SphereGeometry(0.22, 14, 10), this.orbMat);
+      this.add(m);
+      this.orbMeshes.push(m);
+    }
+    for (let i = 0; i < this.orbMeshes.length; i++) {
+      const m = this.orbMeshes[i];
+      m.visible = i < this.orbitals;
+      if (i >= this.orbitals) continue;
+      const a = this.tree.time * 2.4 + (i / this.orbitals) * Math.PI * 2;
+      m.position.set(Math.cos(a) * 1.35, -0.15, Math.sin(a) * 1.35);
+      if ((this.orbCd[i] ?? 0) > 0) {
+        this.orbCd[i] -= dt;
+        continue;
+      }
+      const ox = this.globalPosition.x + m.position.x;
+      const oz = this.globalPosition.z + m.position.z;
+      for (const e of this.tree.getNodesInGroup('enemy')) {
+        const dx = e.globalPosition.x - ox;
+        const dz = e.globalPosition.z - oz;
+        if (dx * dx + dz * dz < 0.36) {
+          e.takeHit(1, { x: dx, z: dz });
+          this.orbCd[i] = 0.45;
+          const fxn = fx(this.tree);
+          if (fxn) fxn.burst(ox, 0.6, oz, { color: '#c9b8ff', count: 6, speed: 3.5, life: 0.3 });
+          break;
+        }
+      }
+    }
   }
 
   startDash() {
@@ -321,6 +376,12 @@ export class Wizard extends CharacterBody3D {
     if (this.spreadStacks) badge += `  ✳×${this.spreadStacks}`;
     if (this.bounceStacks) badge += `  ↩×${this.bounceStacks}`;
     if (this.boomStacks) badge += `  ✹×${this.boomStacks}`;
+    if (this.frostStacks) badge += `  ❄×${this.frostStacks}`;
+    if (this.emberStacks) badge += `  ♨×${this.emberStacks}`;
+    if (this.seekerStacks) badge += `  ➳×${this.seekerStacks}`;
+    if (this.splitterStacks) badge += `  ⁂×${this.splitterStacks}`;
+    if (this.chainStacks) badge += `  ↯×${this.chainStacks}`;
+    if (this.orbitals) badge += `  ◑×${this.orbitals}`;
     ui.set('#weaponBadge', badge);
   }
 }

@@ -69,4 +69,10 @@ export const sounds = {
   win: [0.95, 0.02, 523, 0.01, 0.18, 0.32, 1, 1, , , 523, 0.14, , , , , 0.16],
   // gentle falling pair
   lose: [0.8, 0.03, 392, 0.012, 0.2, 0.36, 1, 1, , , -196, 0.16],
+  // warm heart-lift: two soft notes rising, echoed
+  heart: [0.85, 0.02, 523, 0.006, 0.09, 0.2, 1, 1, , , 784, 0.07],
+  // airy ghost chime, high and floaty with a long echo tail
+  chime: [0.9, 0.015, 1046, 0.004, 0.12, 0.3, 1, 1.5, , , 1568, 0.1, , , , , 0.12],
+  // bright electric snap for chain lightning
+  zap: [0.7, 0.001, 1500, 0.002, 0.04, 0.07, 0, 2.5, -0.6, , , , , , 0.05],
 };

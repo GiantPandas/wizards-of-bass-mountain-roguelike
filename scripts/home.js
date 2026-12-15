@@ -1,9 +1,11 @@
 import { Node3D } from 'draum';
 import * as THREE from 'three';
+import ghostScene from '../scenes/ghost.scene.js';
 
 /** The home in the middle of the room: a pedestal with the baby circles glowing on it. */
 export class Home extends Node3D {
   babyCount = 3;
+  pendingGhosts = 0; // ghosts waiting in the tunnels: babies they still represent
 
   ready() {
     const stone = new THREE.MeshStandardMaterial({ color: '#4a3f66', roughness: 0.8 });
@@ -63,18 +65,46 @@ export class Home extends Node3D {
     }
   }
 
-  markEscaped(index) {
+  markEscaped(index, pos) {
     const b = this.babies[index];
     b.state = 'escaped';
     b.mesh.visible = false;
+    this.pendingGhosts += 1; // the ghost it leaves behind is a window to bring it home
     this.emit('escaped', index);
+    // the gate spits back a ghost of it: touch the ghost and the baby comes home
+    if (pos) {
+      const g = ghostScene.instantiate({ position: [pos.x, 0.6, pos.z], index });
+      this.getParent().addChild(g);
+    }
+  }
+
+  /** a ghost was touched: the baby circle is back on the pedestal */
+  restore(index) {
+    const b = this.babies[index];
+    if (b.state === 'escaped') {
+      b.state = 'free';
+      b.mesh.visible = true;
+      this.pendingGhosts -= 1;
+      this.emit('restored', index);
+    }
+  }
+
+  /** a ghost faded without being touched: that baby is lost for good */
+  ghostExpired() {
+    this.pendingGhosts -= 1;
   }
 
   get freeCount() {
     return this.babies.filter((b) => b.state === 'free').length;
   }
 
+  // gone for good means out the gate: babies still being carried are not lost yet, and a
+  // slain thief drops its baby back on the pedestal
   get lostCount() {
-    return this.babies.filter((b) => b.state !== 'free').length;
+    return this.babies.filter((b) => b.state === 'escaped').length;
+  }
+
+  get carriedCount() {
+    return this.babies.filter((b) => b.state === 'carried').length;
   }
 }

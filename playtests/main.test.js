@@ -144,3 +144,64 @@ test('poison from a slime slows the wizard', async (t) => {
   p.position.set(f.position.x, 0.6, f.position.z);
   await t.until(() => p.slowT > 0, { within: 3 });
 });
+test('a carried baby is not counted lost until it escapes', async (t) => {
+  t.press('start');
+  await t.until(() => t.find('Director').state === 'wave', { within: 3 });
+  const h = t.find('Home');
+  h.grab(1); // in an enemy's hands, still on screen: not lost
+  t.expect(h.lostCount).toBe(0);
+  t.expect(h.carriedCount).toBe(1);
+  h.release(1); // or a slain thief drops it back
+  t.expect(h.babies[1].state).toBe('free');
+});
+
+test('slain shapes drop a heart that heals the wizard', async (t) => {
+  t.press('start');
+  await t.until(() => t.find('Director').state === 'wave', { within: 3 });
+  const d = t.find('Director');
+  d.spawnAt('spark', { x: 4, z: 4 });
+  await t.wait(0.2);
+  const e = t.tree.getNodesInGroup('enemy').find((n) => n.kind === 'spark');
+  e.drop = 1; // make this one drop for sure
+  e.takeHit(999, { x: 0, z: 1 });
+  await t.until(() => t.tree.find('Heart'), { within: 3 });
+  const p = t.find('Player');
+  p.hp = Math.max(1, p.maxHp - 2); // wounded, so the heart is not wasted
+  p.invuln = 5;                    // and no shape body-checks the heal away mid-test
+  d.queue.length = 0;              // no fresh spawns wandering into the picture
+  const heart = t.tree.find('Heart');
+  p.position.set(heart.position.x, 0.6, heart.position.z);
+  await t.until(() => p.hp > p.maxHp - 2, { within: 3 });
+  t.log(`the heart healed the wizard back up`);
+});
+
+test('a ghost in the tunnel brings a lost baby home', async (t) => {
+  t.press('start');
+  await t.until(() => t.find('Director').state === 'wave', { within: 3 });
+  const h = t.find('Home');
+  h.grab(0);
+  h.markEscaped(0, { x: 5, z: 0 }); // out the gate: its ghost waits there now
+  t.expect(h.lostCount).toBe(1);
+  await t.until(() => t.tree.find('Ghost'), { within: 3 });
+  const p = t.find('Player');
+  p.position.set(5, 0.6, 0); // go fetch it before it fades
+  await t.until(() => h.lostCount === 0, { within: 3 });
+  t.expect(h.babies[0].state).toBe('free');
+  t.log('the ghost carried the baby back to the pedestal');
+});
+
+test('all babies escaped and their ghosts faded ends the run', async (t) => {
+  t.press('start');
+  await t.until(() => t.find('Director').state === 'wave', { within: 3 });
+  const h = t.find('Home');
+  for (let i = 0; i < h.babyCount; i++) {
+    h.grab(i);
+    h.markEscaped(i, { x: 6 + i, z: 0 });
+  }
+  t.expect(h.lostCount).toBe(3);
+  // the run does NOT end while ghosts still wait: they are a window to fetch them back…
+  await t.wait(1);
+  t.expect(t.find('Director').state).toBe('wave');
+  // …but once all three fade untouched, the shapes have every circle for good
+  await t.until(() => t.find('Director').state === 'over', { within: 12 });
+});

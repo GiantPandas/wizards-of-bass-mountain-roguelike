@@ -13,6 +13,13 @@ const NORMAL = [
   { id: 'dash', name: 'Dash Charge', icon: '⇢', desc: '+1 dash charge.', max: 3, apply: (w) => { w.dashMax += 1; w.dashCharges += 1; } },
   { id: 'pierce', name: 'Pierce', icon: '➶', desc: 'Shots punch through one more shape.', max: 2, apply: (w) => { w.pierce += 1; } },
   { id: 'shield', name: 'Shield', icon: '◍', desc: 'Block a hit; recharges each wave.', max: 2, apply: (w) => { w.shieldCharges += 1; } },
+  // the element and shape mods: every pick stacks onto the volley, never replaces it
+  { id: 'w-frost', name: 'Chill Rounds', icon: '❄', desc: 'Your shots chill shapes to half speed! Stacks.', max: 3, apply: (w) => { w.frostStacks += 1; w.tint('#9fe8ff'); } },
+  { id: 'w-ember', name: 'Ember Rounds', icon: '♨', desc: 'Your shots set shapes alight! Stacks.', max: 3, apply: (w) => { w.emberStacks += 1; w.tint('#ff8a4f'); } },
+  { id: 'w-seeker', name: 'Seeker Rounds', icon: '➳', desc: 'Shots bend toward the nearest shape in flight! Stacks.', max: 2, apply: (w) => { w.seekerStacks += 1; w.tint('#c9b8ff'); } },
+  { id: 'w-splitter', name: 'Split Shot', icon: '⁂', desc: 'Shots crack open into two children when they bite! Stacks.', max: 2, apply: (w) => { w.splitterStacks += 1; w.tint('#ffd23e'); } },
+  { id: 'w-chain', name: 'Chain Lightning', icon: '↯', desc: 'Hits arc lightning onto more shapes nearby! Stacks.', max: 3, apply: (w) => { w.chainStacks += 1; w.tint('#bfe8ff'); } },
+  { id: 'w-orbital', name: 'Guardian Orb', icon: '◑', desc: 'An orb circles you and bites shapes! Stacks.', max: 3, apply: (w) => { w.orbitals += 1; w.tint('#c9b8ff'); } },
 ];
 
 const GREAT = [

@@ -26,8 +26,7 @@ export class WaveDirector extends Node3D {
     const home = this.tree.find('Home');
     if (home) {
       home.on('escaped', () => {
-        this.toast('A baby circle was taken!');
-        if (home.lostCount >= home.babyCount) this.gameOver('The shapes took every baby circle!');
+        this.toast('A baby circle was taken — its ghost waits in the tunnel!');
       });
     }
   }
@@ -35,6 +34,13 @@ export class WaveDirector extends Node3D {
   process(dt) {
     if (this.state === 'title') {
       if (Input.isActionJustPressed('start') || Input.isActionJustPressed('confirm')) this.beginRun();
+      return;
+    }
+    // lost for good only when every baby is out the gate AND no ghosts are left to fetch:
+    // a ghost waiting in its tunnel is still a way to bring that circle home
+    const home = this.tree.find('Home');
+    if (home && this.state === 'wave' && home.lostCount >= home.babyCount && home.pendingGhosts === 0) {
+      this.gameOver('The shapes took every baby circle!');
       return;
     }
     if (this.state === 'wave') {

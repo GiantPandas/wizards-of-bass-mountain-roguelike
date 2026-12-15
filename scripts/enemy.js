@@ -2,6 +2,7 @@ import { CharacterBody3D } from 'draum';
 import * as THREE from 'three';
 import bulletScene from '../scenes/bullet.scene.js';
 import hazardScene from '../scenes/hazard.scene.js';
+import pickupScene from '../scenes/pickup.scene.js';
 import { DOORS } from './arena_layout.js';
 import { sfx } from './audio.js';
 import { fx } from './particles.js';
@@ -10,7 +11,7 @@ import { fx } from './particles.js';
 // The director spawns these by kind; bosses carry their attack list.
 export const KINDS = {
   spark: { shape: 'tri', hp: 2, speed: 3.1, radius: 0.55, color: '#ff5a8a', target: 'baby', squirm: 0.3, squirmFreq: 5 },
-  block: { shape: 'square', hp: 6, speed: 1.9, radius: 0.62, color: '#58d858', target: 'baby' },
+  block: { shape: 'square', hp: 6, speed: 1.9, radius: 0.62, color: '#58d858', target: 'baby', drop: 0.25 },
   glister: { shape: 'star', hp: 3, speed: 2.3, radius: 0.55, color: '#ffd23e', target: 'player', shooter: true },
   zoomer: { shape: 'pent', hp: 2, speed: 4.6, radius: 0.5, color: '#4fc3ff', target: 'player', squirm: 0.45, squirmFreq: 9 },
   // diamond: zig-zags hard and bursts into shrapnel when it dies
@@ -59,6 +60,10 @@ export class Enemy extends CharacterBody3D {
   field = null;      // 'fire' or 'poison': a field is left where it dies
   fieldLife = 4;
   bulletSpeed = 6.5; // its shots' speed, slower for lobs like the cinder's embers
+  drop = 0.1;        // chance it leaves a heart behind when slain
+  slowT = 0;         // chilled: crawls at half speed until this bleeds off
+  burnT = 0;         // alight: ticks for damage until this burns out
+  burnTick = 0;
 
   ready() {
     this.maxHp = this.hp;
@@ -132,6 +137,11 @@ export class Enemy extends CharacterBody3D {
       const t = this.pickTarget();
       tx = t.x;
       tz = t.z;
+    }
+    // chilled shapes crawl at half speed until the chill bleeds off
+    if (this.slowT > 0) {
+      this.slowT -= dt;
+      sp *= 0.5;
     }
     let dx = tx - this.position.x;
     let dz = tz - this.position.z;
@@ -223,7 +233,7 @@ export class Enemy extends CharacterBody3D {
     if (this.carry) {
       this.carry.mesh.position.set(this.globalPosition.x, 1.15, this.globalPosition.z);
       if (dist < 1.4) {
-        this.home().markEscaped(this.carry.index);
+        this.home().markEscaped(this.carry.index, { x: this.globalPosition.x, z: this.globalPosition.z });
         this.queueFree();
         return;
       }
@@ -254,6 +264,21 @@ export class Enemy extends CharacterBody3D {
     if (this.flash > 0) {
       this.flash -= dt;
       this.bodyMat.emissiveIntensity = 0.55 + Math.max(0, this.flash) * 9;
+    }
+    // alight: every 0.4 s the fire takes a heart out of it, with a spark to show for it
+    if (this.burnT > 0) {
+      this.burnT -= dt;
+      this.burnTick -= dt;
+      if (this.burnTick <= 0) {
+        this.burnTick = 0.4;
+        this.hp -= 1;
+        this.flash = 0.08;
+        const fxn = fx(this.tree);
+        if (fxn) {
+          fxn.burst(this.globalPosition.x, 0.6, this.globalPosition.z, { color: '#ff8a4f', count: 3, speed: 2, life: 0.3, grav: -2 });
+        }
+        if (this.hp <= 0) this.die();
+      }
     }
     if (this.shape === 'deca') this.bodyMesh.rotation.y += dt * 0.6;
     if (this.spiralT > 0) {
@@ -355,13 +380,18 @@ export class Enemy extends CharacterBody3D {
     this.getParent().addChild(b);
   }
 
-  takeHit(dmg = 1, dir = { x: 0, z: 0 }) {
+  takeHit(dmg = 1, dir = { x: 0, z: 0 }, opts = {}) {
     if (this.hp <= 0) return;
     this.hp -= dmg;
     this.flash = 0.12;
     const push = this.boss ? 0.4 : 2.2;
     this.knock = { x: dir.x * push, z: dir.z * push };
     sfx(this.tree, 'hit', { at: this.globalPosition, volume: 0.4 });
+    if (opts.slow) this.slowT = Math.max(this.slowT, opts.slow);
+    if (opts.burn) {
+      this.burnT = Math.max(this.burnT, 2.5);
+      this.burnTick = 0.4;
+    }
     if (this.hp <= 0) this.die();
   }
 
@@ -392,6 +422,11 @@ export class Enemy extends CharacterBody3D {
       this.getParent().addChild(h);
     }
     if (this.carry) this.home()?.release(this.carry.index); // a slain thief drops the baby back
+    // hearts: shapes sometimes leave one behind when slain; bosses always do
+    if (this.boss || this.tree.random.chance(this.drop)) {
+      const h = pickupScene.instantiate({ position: [this.position.x, 0, this.position.z] });
+      this.getParent().addChild(h);
+    }
     this.queueFree();
   }
 
