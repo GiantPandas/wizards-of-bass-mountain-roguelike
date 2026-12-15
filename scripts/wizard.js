@@ -37,6 +37,7 @@ export class Wizard extends CharacterBody3D {
   regenT = 0;
   knock = { x: 0, z: 0 };
   aim = { x: 0, z: -1 };
+  slowT = 0; // poison ooze in the boots: set by fields, eases off on its own
 
   ready() {
     this.buildRig();
@@ -89,8 +90,10 @@ export class Wizard extends CharacterBody3D {
     let vz = 0;
     if (playable) {
       const dir = Input.getVector('left', 'right', 'forward', 'back');
-      vx = dir.x * this.speed;
-      vz = dir.y * this.speed;               // screen up is -Z under the top-down camera
+      if (this.slowT > 0) this.slowT -= dt;
+      const mul = this.slowT > 0 ? 0.6 : 1;
+      vx = dir.x * this.speed * mul;
+      vz = dir.y * this.speed * mul;               // screen up is -Z under the top-down camera
       if (this.dashTime > 0) {
         this.dashTime -= dt;
         vx = this.dashDir.x * this.speed * 3.1;

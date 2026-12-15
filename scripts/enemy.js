@@ -1,6 +1,7 @@
 import { CharacterBody3D } from 'draum';
 import * as THREE from 'three';
 import bulletScene from '../scenes/bullet.scene.js';
+import hazardScene from '../scenes/hazard.scene.js';
 import { DOORS } from './arena_layout.js';
 import { sfx } from './audio.js';
 import { fx } from './particles.js';
@@ -8,10 +9,16 @@ import { fx } from './particles.js';
 // Every shape in the game: what it looks like, how tough it is and how it fights.
 // The director spawns these by kind; bosses carry their attack list.
 export const KINDS = {
-  spark: { shape: 'tri', hp: 2, speed: 3.1, radius: 0.55, color: '#ff5a8a', target: 'baby' },
+  spark: { shape: 'tri', hp: 2, speed: 3.1, radius: 0.55, color: '#ff5a8a', target: 'baby', squirm: 0.3, squirmFreq: 5 },
   block: { shape: 'square', hp: 6, speed: 1.9, radius: 0.62, color: '#58d858', target: 'baby' },
   glister: { shape: 'star', hp: 3, speed: 2.3, radius: 0.55, color: '#ffd23e', target: 'player', shooter: true },
-  zoomer: { shape: 'pent', hp: 2, speed: 4.6, radius: 0.5, color: '#4fc3ff', target: 'player' },
+  zoomer: { shape: 'pent', hp: 2, speed: 4.6, radius: 0.5, color: '#4fc3ff', target: 'player', squirm: 0.45, squirmFreq: 9 },
+  // diamond: zig-zags hard and bursts into shrapnel when it dies
+  shard: { shape: 'diamond', hp: 3, speed: 2.6, radius: 0.5, color: '#ff9ad5', target: 'baby', squirm: 0.7, squirmFreq: 11, shrapnel: 6 },
+  // hex ember-lobber: keeps its distance, lobs slow fire, leaves a burning field when killed
+  cinder: { shape: 'hex', hp: 4, speed: 2.2, radius: 0.55, color: '#ff8a4f', target: 'player', shooter: true, bulletSpeed: 4.5, squirm: 0.35, squirmFreq: 6, field: 'fire', fieldLife: 4 },
+  // slow green blob that oozes sideways and leaves a poison pool behind
+  slime: { shape: 'blob', hp: 5, speed: 1.6, radius: 0.65, color: '#6bff9e', target: 'baby', squirm: 0.5, squirmFreq: 3, field: 'poison', fieldLife: 6 },
   subwoofer: { shape: 'box', hp: 70, speed: 1.5, radius: 1.5, color: '#58d858', boss: true, title: 'The Subwoofer', attacks: ['burst'] },
   equalizer: { shape: 'hex', hp: 120, speed: 2.1, radius: 1.7, color: '#4fc3ff', boss: true, title: 'The Equalizer', attacks: ['spiral', 'burst'] },
   amplifier: { shape: 'pent', hp: 180, speed: 2.4, radius: 1.9, color: '#ffd23e', boss: true, title: 'The Amplifier', attacks: ['charge', 'burst', 'spiral'] },
@@ -45,9 +52,17 @@ export class Enemy extends CharacterBody3D {
   wander = { x: 0, z: 0 };
   knock = { x: 0, z: 0 };
   maxHp = 2;
+  // squirm: how far the steering swings side to side while chasing, and how fast it swings
+  squirm = 0;
+  squirmFreq = 5;
+  shrapnel = 0;      // hostile pellets burst out when this dies
+  field = null;      // 'fire' or 'poison': a field is left where it dies
+  fieldLife = 4;
+  bulletSpeed = 6.5; // its shots' speed, slower for lobs like the cinder's embers
 
   ready() {
     this.maxHp = this.hp;
+    this.phase = this.tree.random.randf() * Math.PI * 2; // each shape squirms on its own beat
     this.buildBody();
   }
 
@@ -107,9 +122,11 @@ export class Enemy extends CharacterBody3D {
     let tz;
     let sp = this.speed;
     if (this.carry) {
+      // the whole tunnel, out to the portal: a baby is only lost at the far end, never at
+      // the room's wall threshold
       const d = DOORS[this.door];
-      tx = d.x;
-      tz = d.z;
+      tx = d.ex;
+      tz = d.ez;
       sp *= 1.5;
     } else {
       const t = this.pickTarget();
@@ -121,6 +138,17 @@ export class Enemy extends CharacterBody3D {
     const dist = Math.hypot(dx, dz) || 1;
     dx /= dist;
     dz /= dist;
+    // squirm: swing the steering side to side on its own beat, so chasing shapes are
+    // hard to lead-shoot and hard to corner — charges and carriers keep it straight
+    if (this.squirm > 0 && this.chargeTime <= 0) {
+      const a = Math.sin(this.tree.time * this.squirmFreq + this.phase) * this.squirm;
+      const c = Math.cos(a);
+      const s = Math.sin(a);
+      const rx = dx * c - dz * s;
+      const rz = dx * s + dz * c;
+      dx = rx;
+      dz = rz;
+    }
 
     // shooters keep their distance and fire when nothing blocks the shot
     if (this.shooter && !this.carry) {
@@ -135,7 +163,7 @@ export class Enemy extends CharacterBody3D {
         this.attackT -= dt;
         if (this.attackT <= 0 && pd < 12 && this.lineOfSight(p)) {
           this.attackT = 1.5;
-          this.fireAt(p.globalPosition, 6.5);
+          this.fireAt(p.globalPosition, this.bulletSpeed);
         }
       }
     }
@@ -350,6 +378,19 @@ export class Enemy extends CharacterBody3D {
       });
       if (this.boss) fxn.burst(p.x, 0.8, p.z, { color: '#ffffff', count: 30, speed: 6, life: 0.7, grav: 6 });
     }
+    // death payloads: shrapnel pellets fly out, or a field is left burning / oozing
+    for (let i = 0; i < this.shrapnel; i++) {
+      const a = (i / this.shrapnel) * Math.PI * 2 + this.phase;
+      this.spawnBullet({ x: Math.sin(a), z: Math.cos(a) }, 6);
+    }
+    if (this.field) {
+      const h = hazardScene.instantiate({
+        position: [this.position.x, 0, this.position.z],
+        kind: this.field,
+        life: this.fieldLife,
+      });
+      this.getParent().addChild(h);
+    }
     if (this.carry) this.home()?.release(this.carry.index); // a slain thief drops the baby back
     this.queueFree();
   }
@@ -378,6 +419,16 @@ function shapePoints(shape, r) {
     for (let i = 0; i < n; i++) {
       const a = Math.PI / 2 + (i / n) * Math.PI * 2;
       pts.push({ x: Math.cos(a) * r, y: Math.sin(a) * r });
+    }
+  } else if (shape === 'diamond') {
+    pts.push({ x: 0, y: r }, { x: -r * 0.7, y: 0 }, { x: 0, y: -r }, { x: r * 0.7, y: 0 });
+  } else if (shape === 'blob') {
+    // a lumpy circle: ten points with a fixed wobble, so it reads as ooze not geometry
+    const n = 10;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      const rad = r * (1 + 0.18 * Math.sin(i * 2.7));
+      pts.push({ x: Math.cos(a) * rad, y: Math.sin(a) * rad });
     }
   } else if (shape === 'star') {
     for (let i = 0; i < 10; i++) {

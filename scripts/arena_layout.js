@@ -4,10 +4,10 @@
 export const ROOM = { minX: -12, maxX: 12, minZ: -7, maxZ: 7 };
 export const HALL = { halfZ: 2, endX: 17, halfX: 2, endZ: 12 }; // hallway openings and outer ends
 export const DOORS = [
-  { x: -14.5, z: 0 },   // west gate
-  { x: 14.5, z: 0 },    // east gate
-  { x: 0, z: -9.5 },    // north gate
-  { x: 0, z: 9.5 },     // south gate
+  { x: -14.5, z: 0, ex: -16.6, ez: 0 },   // west gate: spawn here, escape at the portal
+  { x: 14.5, z: 0, ex: 16.6, ez: 0 },     // east gate
+  { x: 0, z: -9.5, ex: 0, ez: -11.6 },    // north gate
+  { x: 0, z: 9.5, ex: 0, ez: 11.6 },      // south gate
 ];
 
 export const TABLE_SIZE = { w: 2.6, d: 1.2, h: 1.05 };

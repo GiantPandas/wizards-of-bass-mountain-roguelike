@@ -34,7 +34,7 @@ export class WaveDirector extends Node3D {
 
   process(dt) {
     if (this.state === 'title') {
-      if (Input.isActionJustPressed('start') || Input.isActionJustPressed('fire') || Input.isActionJustPressed('confirm')) this.beginRun();
+      if (Input.isActionJustPressed('start') || Input.isActionJustPressed('confirm')) this.beginRun();
       return;
     }
     if (this.state === 'wave') {
@@ -84,12 +84,16 @@ export class WaveDirector extends Node3D {
     } else {
       this.banner(`Wave ${n}`);
       sfx(this.tree, 'wave');
-      const count = Math.min(26, 3 + Math.floor(n * 1.5));
+      // a dense room: shapes keep coming faster and in bigger waves than the body budget allows
+      const count = Math.min(40, 5 + n * 2);
       const pool = ['spark'];
       if (n >= 2) pool.push('block');
+      if (n >= 3) pool.push('shard');
       if (n >= 4) pool.push('glister');
+      if (n >= 6) pool.push('cinder');
       if (n >= 7) pool.push('zoomer');
-      const gap = Math.max(0.4, 1.25 - n * 0.04);
+      if (n >= 9) pool.push('slime');
+      const gap = Math.max(0.3, 0.95 - n * 0.035);
       for (let i = 0; i < count; i++) {
         this.queue.push({
           kind: this.tree.random.pick(pool),

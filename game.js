@@ -32,7 +32,9 @@ export const input = {
   confirm: ['Enter', 'pad:a'],
   pause: ['Escape', 'pad:start'],
   retry: ['KeyR', 'Enter', 'pad:a'],
-  start: ['mouse:left', 'Space', 'Enter', 'pad:a'],
+  // start is keys and the pad only: a raw mouse click must not start the game while the
+  // person is dragging the volume sliders (the Start button presses this action itself)
+  start: ['Space', 'Enter', 'pad:a'],
 };
 
 // ZzFX parameter lists (https://killedbyapixel.github.io/ZzFX/), tuned groovy for this game:
