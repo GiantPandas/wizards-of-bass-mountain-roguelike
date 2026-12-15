@@ -1,8 +1,11 @@
 import { CharacterBody3D, Input } from 'draum';
 import * as THREE from 'three';
 import bulletScene from '../scenes/bullet.scene.js';
+import beamScene from '../scenes/beam.scene.js';
+import shockwaveScene from '../scenes/shockwave.scene.js';
 import { sfx } from './audio.js';
 import { fx } from './particles.js';
+import { obstacles, inPlayfield } from './arena_layout.js';
 
 // The weapons chests can hand out. Each one changes how the circle looks and how it shoots.
 export const WEAPONS = {
@@ -19,7 +22,7 @@ export class Wizard extends CharacterBody3D {
   hp = 3;
   weapon = 'blaster';
   fireRate = 1;          // multiplier from upgrades
-  damage = 1;
+  damage = 2;
   pierce = 0;
   shieldCharges = 0;
   dashMax = 1;
@@ -34,9 +37,17 @@ export class Wizard extends CharacterBody3D {
   seekerStacks = 0;      // rounds bend toward the nearest shape in flight
   splitterStacks = 0;    // rounds crack open into two children when they bite
   chainStacks = 0;       // hits arc lightning onto extra shapes nearby
+  rangeStacks = 0;       // shots fly longer before they fade: reach for pulses and rockets
+  rocketStacks = 0;      // smoke-trailing rockets that blast a crater of damage
+  beamStacks = 0;        // a prism beam cuts every shape on the line each volley
+  bassStacks = 0;        // a sub-drop shockwave rolls out every couple of seconds
   orbitals = 0;          // guardian orbs circling and biting on contact
   orbMeshes = [];
   orbCd = [];
+  beamCd = 0;
+  bassCd = 0;
+  evolvedShatter = false; // frost maxed: chilled shapes burst into ice
+  evolvedInferno = false; // ember maxed: burning shapes explode
 
   fireCd = 0;
   invuln = 0;
@@ -167,6 +178,15 @@ export class Wizard extends CharacterBody3D {
         }
       }
       this.updateOrbitals(dt);
+      // the beam and the sub drop keep their own rhythms, independent of the trigger
+      if (this.beamCd > 0) this.beamCd -= dt;
+      if (this.bassStacks > 0) {
+        this.bassCd -= dt;
+        if (this.bassCd <= 0) {
+          this.spawnShock();
+          this.bassCd = 1.8 - this.bassStacks * 0.3;
+        }
+      }
     }
     // face the aim, blink while invulnerable, keep the shield bubble in step with charges
     this.rig.rotation.y = Math.atan2(this.aim.x, this.aim.z);
@@ -239,6 +259,18 @@ export class Wizard extends CharacterBody3D {
       const angle = base + side * 0.45 * Math.floor(k / 2 + 1);
       this.spawnShot(angle, WEAPONS.boomstick.color, 10, 0.8, this.damage, 0.3, 'pulse', el.burn);
     }
+    // each Rocket stack adds a smoke-trailing rocket that blasts whatever it lands near
+    for (let k = 0; k < this.rocketStacks; k++) {
+      const side = k % 2 === 0 ? 1 : -1;
+      const angle = base + side * (0.5 + 0.25 * Math.floor(k / 2));
+      this.spawnShot(angle, '#ffb35c', 7, 1.4, this.damage + 1, 0.26, 'rocket', el.burn, { aoe: 2, blast: this.damage + 2 });
+    }
+    if (this.rocketStacks) sfx(this.tree, 'launch', { at: this.globalPosition, volume: 0.35 });
+    // the prism beam: an instant cut along the aim, on its own short cooldown
+    if (this.beamStacks && this.beamCd <= 0) {
+      this.spawnBeam(base);
+      this.beamCd = 0.55;
+    }
     sfx(this.tree, 'shoot', { at: this.globalPosition, volume: 0.5 });
     const fxn = fx(this.tree);
     if (fxn) {
@@ -251,8 +283,12 @@ export class Wizard extends CharacterBody3D {
   }
 
   /** one projectile of the volley, in the direction the angle points */
-  spawnShot(angle, color, speed, life, damage, radius, style = 'orb', burn = false) {
+  spawnShot(angle, color, speed, life, damage, radius, style = 'orb', burn = false, extra = {}) {
     const dir = { x: Math.sin(angle), z: Math.cos(angle) };
+    // seekers live a touch longer per stack so the bend has room to work; longshots stretch
+    // every shot's flight time, which is what actually sets its reach
+    const seekerLife = life + (this.seekerStacks > 0 ? this.seekerStacks * 0.25 : 0);
+    const rangeMul = 1 + this.rangeStacks * 0.3;
     const b = bulletScene.instantiate({
       position: [this.globalPosition.x + dir.x * 0.6, 0.5, this.globalPosition.z + dir.z * 0.6],
       dirX: dir.x,
@@ -262,17 +298,91 @@ export class Wizard extends CharacterBody3D {
       hostile: false,
       bounces: this.bounceStacks * 2,
       pierce: this.pierce,
-      life,
+      life: seekerLife * rangeMul,
       color,
       radius,
       style,
       burn,
       slow: this.frostStacks > 0 && !burn ? 1.2 + this.frostStacks * 0.5 : 0,
-      homing: this.seekerStacks > 0 ? 2 + this.seekerStacks : 0,
+      // seekers bend hard and keep bending per stack: stack 1 nudges, stack 2+ nearly tracks
+      homing: this.seekerStacks > 0 ? 3 + this.seekerStacks * 2 : 0,
       splits: this.splitterStacks,
       chain: this.chainStacks,
+      ...extra,
     });
     this.getParent().addChild(b);
+  }
+
+  /** the prism beam: an instant line of light that cuts every shape it crosses, stopping at cover */
+  spawnBeam(angle) {
+    const dirX = Math.sin(angle);
+    const dirZ = Math.cos(angle);
+    const ox = this.globalPosition.x;
+    const oz = this.globalPosition.z;
+    const dmg = this.damage + this.beamStacks;
+    // stop at the room and hall walls first: march out until the light leaves the playfield
+    let len = 26;
+    for (let s = 0.25; s <= 26; s += 0.25) {
+      if (!inPlayfield(ox + dirX * s, oz + dirZ * s, 0.1)) {
+        len = s;
+        break;
+      }
+    }
+    // then stop at the first table, barrel, crate or pillar it meets
+    for (const o of obstacles()) {
+      let t0 = 0;
+      let t1 = len;
+      if (Math.abs(dirX) > 1e-6) {
+        const a = (o.x - o.hx - ox) / dirX;
+        const b = (o.x + o.hx - ox) / dirX;
+        t0 = Math.max(t0, Math.min(a, b));
+        t1 = Math.min(t1, Math.max(a, b));
+      } else if (ox < o.x - o.hx || ox > o.x + o.hx) continue;
+      if (Math.abs(dirZ) > 1e-6) {
+        const a = (o.z - o.hz - oz) / dirZ;
+        const b = (o.z + o.hz - oz) / dirZ;
+        t0 = Math.max(t0, Math.min(a, b));
+        t1 = Math.min(t1, Math.max(a, b));
+      } else if (oz < o.z - o.hz || oz > o.z + o.hz) continue;
+      if (t0 <= t1 && t1 > 0.05) len = Math.min(len, Math.max(t0, 0.05));
+    }
+    // cut every shape whose body crosses the line
+    for (const e of this.tree.getNodesInGroup('enemy')) {
+      const ex = e.globalPosition.x - ox;
+      const ez = e.globalPosition.z - oz;
+      const t = ex * dirX + ez * dirZ; // along the beam
+      if (t < 0 || t > len) continue;
+      const px = ex - dirX * t;
+      const pz = ez - dirZ * t;
+      if (Math.hypot(px, pz) > e.radius + 0.3) continue;
+      e.takeHit(dmg, { x: dirX, z: dirZ });
+      const fxn = fx(this.tree);
+      if (fxn) fxn.burst(e.globalPosition.x, 0.6, e.globalPosition.z, { color: '#bfe8ff', count: 8, speed: 4, life: 0.3 });
+    }
+    const beam = beamScene.instantiate({ position: [ox, 0.5, oz], dirX, dirZ, length: len, wide: this.beamStacks > 1 });
+    this.getParent().addChild(beam);
+    sfx(this.tree, 'zap', { at: this.globalPosition, volume: 0.8 });
+    // sparks strung along the cut so it reads as light, not a line artifact
+    const fxn = fx(this.tree);
+    if (fxn) {
+      for (let t = 0.4; t < len; t += 0.8) {
+        fxn.burst(ox + dirX * t, 0.55, oz + dirZ * t, { color: '#e6f6ff', count: 1, speed: 0.6, life: 0.22, drag: 3 });
+      }
+    }
+  }
+
+  /** the sub drop: a bass shockwave rolling out from the wizard's boots */
+  spawnShock() {
+    const p = this.globalPosition;
+    const s = shockwaveScene.instantiate({
+      position: [p.x, 0.15, p.z],
+      maxR: 2.4 + this.bassStacks * 0.7,
+      damage: this.damage,
+    });
+    this.getParent().addChild(s);
+    sfx(this.tree, 'boom', { at: p, volume: 0.6 });
+    const fxn = fx(this.tree);
+    if (fxn) fxn.burst(p.x, 0.4, p.z, { color: '#c03cff', count: 16, speed: 5, life: 0.4, drag: 3 });
   }
 
   /** guardian orbs circle the wizard and bite shapes on contact, one bite per half second each */
@@ -367,6 +477,18 @@ export class Wizard extends CharacterBody3D {
 
   syncHud() {
     const ui = this.tree.ui;
+    // evolutions: maxing an element trait transforms it, announced once and flagged for enemies
+    const flags = (this.tree.flags ??= {});
+    if (this.frostStacks >= 3 && !this.evolvedShatter) {
+      this.evolvedShatter = true;
+      flags.shatter = true;
+      this.tree.find('Director')?.toast('✨ EVOLUTION — Shatter Rounds: chilled shapes burst into ice!');
+    }
+    if (this.emberStacks >= 3 && !this.evolvedInferno) {
+      this.evolvedInferno = true;
+      flags.inferno = true;
+      this.tree.find('Director')?.toast('✨ EVOLUTION — Inferno Rounds: burning shapes explode!');
+    }
     const hp = Math.max(0, this.hp);
     ui.set('#hearts', '♥'.repeat(hp) + '♡'.repeat(Math.max(0, this.maxHp - hp)));
     ui.show('#shieldBadge', this.shieldCharges > 0);
@@ -376,11 +498,15 @@ export class Wizard extends CharacterBody3D {
     if (this.spreadStacks) badge += `  ✳×${this.spreadStacks}`;
     if (this.bounceStacks) badge += `  ↩×${this.bounceStacks}`;
     if (this.boomStacks) badge += `  ✹×${this.boomStacks}`;
-    if (this.frostStacks) badge += `  ❄×${this.frostStacks}`;
-    if (this.emberStacks) badge += `  ♨×${this.emberStacks}`;
+    if (this.frostStacks) badge += `  ❄×${this.frostStacks}${this.evolvedShatter ? '★' : ''}`;
+    if (this.emberStacks) badge += `  ♨×${this.emberStacks}${this.evolvedInferno ? '★' : ''}`;
     if (this.seekerStacks) badge += `  ➳×${this.seekerStacks}`;
     if (this.splitterStacks) badge += `  ⁂×${this.splitterStacks}`;
     if (this.chainStacks) badge += `  ↯×${this.chainStacks}`;
+    if (this.rangeStacks) badge += `  ➤×${this.rangeStacks}`;
+    if (this.rocketStacks) badge += `  ☄×${this.rocketStacks}`;
+    if (this.beamStacks) badge += `  ⌁×${this.beamStacks}`;
+    if (this.bassStacks) badge += `  ◎×${this.bassStacks}`;
     if (this.orbitals) badge += `  ◑×${this.orbitals}`;
     ui.set('#weaponBadge', badge);
   }

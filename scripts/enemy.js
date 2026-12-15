@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import bulletScene from '../scenes/bullet.scene.js';
 import hazardScene from '../scenes/hazard.scene.js';
 import pickupScene from '../scenes/pickup.scene.js';
+import shockwaveScene from '../scenes/shockwave.scene.js';
 import { DOORS } from './arena_layout.js';
 import { sfx } from './audio.js';
 import { fx } from './particles.js';
@@ -20,10 +21,11 @@ export const KINDS = {
   cinder: { shape: 'hex', hp: 4, speed: 2.2, radius: 0.55, color: '#ff8a4f', target: 'player', shooter: true, bulletSpeed: 4.5, squirm: 0.35, squirmFreq: 6, field: 'fire', fieldLife: 4 },
   // slow green blob that oozes sideways and leaves a poison pool behind
   slime: { shape: 'blob', hp: 5, speed: 1.6, radius: 0.65, color: '#6bff9e', target: 'baby', squirm: 0.5, squirmFreq: 3, field: 'poison', fieldLife: 6 },
-  subwoofer: { shape: 'box', hp: 70, speed: 1.5, radius: 1.5, color: '#58d858', boss: true, title: 'The Subwoofer', attacks: ['burst'] },
-  equalizer: { shape: 'hex', hp: 120, speed: 2.1, radius: 1.7, color: '#4fc3ff', boss: true, title: 'The Equalizer', attacks: ['spiral', 'burst'] },
-  amplifier: { shape: 'pent', hp: 180, speed: 2.4, radius: 1.9, color: '#ffd23e', boss: true, title: 'The Amplifier', attacks: ['charge', 'burst', 'spiral'] },
-  deca: { shape: 'deca', hp: 380, speed: 1.2, radius: 2.4, color: '#c03cff', boss: true, title: 'The Grand Deca', attacks: ['spiral', 'burst', 'charge', 'summon'] },
+  // bosses hunt the wizard personally: they never carry a baby out, they stay and fight
+  subwoofer: { shape: 'box', hp: 70, speed: 1.5, radius: 1.5, color: '#58d858', boss: true, target: 'player', title: 'The Subwoofer', attacks: ['burst', 'slam'] },
+  equalizer: { shape: 'hex', hp: 120, speed: 2.1, radius: 1.7, color: '#4fc3ff', boss: true, target: 'player', title: 'The Equalizer', attacks: ['spiral', 'lance', 'burst'] },
+  amplifier: { shape: 'pent', hp: 180, speed: 2.4, radius: 1.9, color: '#ffd23e', boss: true, target: 'player', title: 'The Amplifier', attacks: ['charge', 'summon', 'burst'] },
+  deca: { shape: 'deca', hp: 380, speed: 1.2, radius: 2.4, color: '#c03cff', boss: true, target: 'player', title: 'The Grand Deca', attacks: ['spiral', 'burst', 'charge', 'rain', 'slam', 'summon'] },
 };
 
 /** One shape: chases the babies or the wizard, shoots when it can see, carries stolen babies home. */
@@ -44,6 +46,7 @@ export class Enemy extends CharacterBody3D {
   attackIndex = 0;
   spiralT = 0;
   spiralAngle = 0;
+  slamT = 0; // nova wind-up timer: swells, then detonates
   chargeTime = 0;
   chargeDir = { x: 0, z: 1 };
   flash = 0;
@@ -237,7 +240,8 @@ export class Enemy extends CharacterBody3D {
         this.queueFree();
         return;
       }
-    } else {
+    } else if (!this.boss) {
+      // minions snatch a baby when they touch one; bosses hunt the wizard and never carry
       const home = this.home();
       const b = home && home.nearestFree(this.position);
       if (b && Math.hypot(b.x - this.position.x, b.z - this.position.z) < this.radius + 0.5) {
@@ -281,6 +285,30 @@ export class Enemy extends CharacterBody3D {
       }
     }
     if (this.shape === 'deca') this.bodyMesh.rotation.y += dt * 0.6;
+    // slam wind-up: the boss swells, then the floor answers with a nova and a hostile ring
+    if (this.slamT > 0) {
+      this.slamT -= dt;
+      if (this.slamT <= 0) {
+        sfx(this.tree, 'boom', { at: this.globalPosition, volume: 0.8 });
+        const fxn = fx(this.tree);
+        if (fxn) {
+          const p = this.globalPosition;
+          fxn.burst(p.x, 0.7, p.z, { color: this.color, count: 40, speed: 8, life: 0.6, grav: 5 });
+          fxn.burst(p.x, 0.9, p.z, { color: '#ffffff', count: 16, speed: 5, life: 0.4, grav: 4 });
+        }
+        for (let i = 0; i < 16; i++) {
+          const a = (i / 16) * Math.PI * 2 + this.phase;
+          this.spawnBullet({ x: Math.sin(a), z: Math.cos(a) }, 7);
+        }
+        const s = shockwaveScene.instantiate({
+          position: [this.position.x, 0.15, this.position.z],
+          maxR: 3.6,
+          damage: 1,
+          hostile: true,
+        });
+        this.getParent().addChild(s);
+      }
+    }
     if (this.spiralT > 0) {
       this.spiralT -= dt;
       this.spiralFireT = (this.spiralFireT ?? 0) - dt;
@@ -316,7 +344,7 @@ export class Enemy extends CharacterBody3D {
 
   runAttacks(dt, st) {
     if (st !== 'wave') return;
-    if (this.chargeTime <= 0 && this.spiralT <= 0) {
+    if (this.chargeTime <= 0 && this.spiralT <= 0 && this.slamT <= 0) {
       this.attackT -= dt;
       if (this.attackT <= 0) {
         const attack = this.attacks[this.attackIndex % this.attacks.length];
@@ -342,11 +370,39 @@ export class Enemy extends CharacterBody3D {
           this.chargeTime = 1.1;
           this.flash = 0.5;
           this.attackT = 4.5;
+        } else if (attack === 'slam') {
+          // swell as a tell, then detonate: process() fires the nova when the wind-up ends
+          this.slamT = 0.6;
+          this.flash = 0.6;
+          this.attackT = 4.2;
+        } else if (attack === 'lance' && p) {
+          // three fast bolts in a tight fan straight at the wizard: punishment for standing still
+          const base = Math.atan2(p.globalPosition.x - this.position.x, p.globalPosition.z - this.position.z);
+          for (const off of [-0.16, 0, 0.16]) {
+            this.spawnBullet({ x: Math.sin(base + off), z: Math.cos(base + off) }, 9);
+          }
+          sfx(this.tree, 'zap', { at: this.globalPosition, volume: 0.5 });
+          this.attackT = 3.2;
+        } else if (attack === 'rain' && p) {
+          // encircle: slow shots rise in a ring around the wizard and drift inward together
+          for (let i = 0; i < 12; i++) {
+            const a = (i / 12) * Math.PI * 2 + this.attackIndex;
+            const px = p.globalPosition.x + Math.sin(a) * 5.5;
+            const pz = p.globalPosition.z + Math.cos(a) * 5.5;
+            const dx = p.globalPosition.x - px;
+            const dz = p.globalPosition.z - pz;
+            const n = Math.hypot(dx, dz) || 1;
+            this.spawnBulletFrom({ x: px, z: pz }, { x: dx / n, z: dz / n }, 3.4);
+          }
+          sfx(this.tree, 'boss', { at: this.globalPosition, volume: 0.35 });
+          this.attackT = 5;
         } else if (attack === 'summon') {
           const dir = this.tree.find('Director');
+          // escorts get meaner as the fight wears on: sparks, then cinders, then slimes
+          const escorts = ['spark', 'cinder', 'slime'];
           for (let i = 0; i < 3; i++) {
             const a = (i / 3) * Math.PI * 2 + this.attackIndex;
-            dir?.spawnAt('spark', {
+            dir?.spawnAt(escorts[(this.attackIndex + i) % escorts.length], {
               x: this.position.x + Math.sin(a) * (this.radius + 1),
               z: this.position.z + Math.cos(a) * (this.radius + 1),
             });
@@ -365,8 +421,13 @@ export class Enemy extends CharacterBody3D {
   }
 
   spawnBullet(dir, speed) {
+    this.spawnBulletFrom({ x: this.position.x + dir.x * (this.radius + 0.2), z: this.position.z + dir.z * (this.radius + 0.2) }, dir, speed);
+  }
+
+  /** a shot from an arbitrary point: the rain attack drops them in a ring around the wizard */
+  spawnBulletFrom(point, dir, speed) {
     const b = bulletScene.instantiate({
-      position: [this.position.x + dir.x * (this.radius + 0.2), 0.5, this.position.z + dir.z * (this.radius + 0.2)],
+      position: [point.x, 0.5, point.z],
       dirX: dir.x,
       dirZ: dir.z,
       speed,
@@ -422,6 +483,47 @@ export class Enemy extends CharacterBody3D {
       this.getParent().addChild(h);
     }
     if (this.carry) this.home()?.release(this.carry.index); // a slain thief drops the baby back
+    // evolved elements transform deaths: inferno blows every shape up, shatter bursts
+    // chilled ones into friendly ice shards
+    const flags = this.tree.flags;
+    if (!this.boss && flags?.inferno) {
+      sfx(this.tree, 'explode', { at: this.globalPosition, volume: 0.4 });
+      const f2 = fx(this.tree);
+      if (f2) {
+        const p = this.globalPosition;
+        f2.burst(p.x, 0.6, p.z, { color: '#ff8a4f', count: 18, speed: 6, life: 0.5, grav: 6 });
+      }
+      for (const o of this.tree.getNodesInGroup('enemy')) {
+        if (o === this) continue;
+        const dx = o.globalPosition.x - this.position.x;
+        const dz = o.globalPosition.z - this.position.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 1.7 + o.radius) o.takeHit(2, { x: dx / (d || 1), z: dz / (d || 1) });
+      }
+    }
+    if (!this.boss && flags?.shatter && this.slowT > 0) {
+      sfx(this.tree, 'shatter', { at: this.globalPosition, volume: 0.6 });
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 + this.phase;
+        // spawn past the body's edge: bullets pop on contact, and the corpse is still
+        // in the tree for one frame — shards born inside it would die instantly
+        const dirX = Math.sin(a);
+        const dirZ = Math.cos(a);
+        const shard = bulletScene.instantiate({
+          position: [this.position.x + dirX * (this.radius + 0.3), 0.5, this.position.z + dirZ * (this.radius + 0.3)],
+          dirX,
+          dirZ,
+          speed: 9,
+          damage: 1,
+          hostile: false,
+          life: 0.45,
+          color: '#9fe8ff',
+          radius: 0.14,
+          style: 'crystal',
+        });
+        this.getParent().addChild(shard);
+      }
+    }
     // hearts: shapes sometimes leave one behind when slain; bosses always do
     if (this.boss || this.tree.random.chance(this.drop)) {
       const h = pickupScene.instantiate({ position: [this.position.x, 0, this.position.z] });

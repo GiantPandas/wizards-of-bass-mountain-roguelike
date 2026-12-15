@@ -4,8 +4,11 @@ import { sfx } from './audio.js';
 import { fx } from './particles.js';
 
 // A heart a slain shape drops: touch it and the wizard heals one heart, up to the max.
-// Sits waiting at full health instead of being wasted.
+// Sits waiting at full health instead of being wasted, but fades after a few seconds so
+// late-game floors do not pavement over with pickups — blink first, then gone.
 export class Pickup extends Area3D {
+  life = 6; // seconds it waits before fading
+
   ready() {
     const s = new THREE.Shape();
     for (let i = 0; i <= 24; i++) {
@@ -17,7 +20,7 @@ export class Pickup extends Area3D {
     }
     const geo = new THREE.ExtrudeGeometry(s, { depth: 0.14, bevelEnabled: false });
     geo.rotateX(-Math.PI / 2); // lie flat on the floor, seen from above
-    const mat = new THREE.MeshBasicMaterial({ color: '#ff4f8a', toneMapped: false });
+    const mat = new THREE.MeshBasicMaterial({ color: '#ff4f8a', toneMapped: false, transparent: true });
     this.mesh = new THREE.Mesh(geo, mat);
     this.mesh.scale.setScalar(0.35);
     this.add(this.mesh);
@@ -37,7 +40,20 @@ export class Pickup extends Area3D {
 
   process(dt) {
     this.t += dt;
+    if (this.t > this.life) {
+      // faded: a soft puff so it reads as slipped away, not deleted
+      const fxn = fx(this.tree);
+      if (fxn) fxn.burst(this.globalPosition.x, 0.5, this.globalPosition.z, { color: '#ff4f8a', count: 6, speed: 1.5, life: 0.35, grav: 2 });
+      return this.queueFree();
+    }
     this.mesh.position.y = 0.45 + Math.sin(this.t * 3) * 0.1;
     this.mesh.rotation.y += dt * 2;
+    // blink hard in the last two seconds: grab it or lose it
+    const left = this.life - this.t;
+    if (left < 2) {
+      const blink = Math.sin(this.t * 18) > 0 ? 1 : 0.3;
+      this.mesh.material.opacity = blink;
+      this.mesh.scale.setScalar(0.35 * (0.8 + 0.2 * blink));
+    }
   }
 }

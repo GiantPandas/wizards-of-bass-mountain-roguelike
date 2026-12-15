@@ -1,4 +1,5 @@
 import { test } from 'draum/test';
+import bulletScene from '../scenes/bullet.scene.js';
 
 test('the start screen hands over to wave 1', async (t) => {
   t.expect(t.find('Director').state).toBe('title');
@@ -218,4 +219,136 @@ test('the boss walks in through a gate like everyone else', async (t) => {
   await t.until(() => Math.hypot(b.position.x, b.position.z) < 8, { within: 15 });
   t.expect(Math.hypot(b.position.x, b.position.z)).toBeLessThan(startDist);
   t.log(`the Grand Deca walked ${startDist.toFixed(1)} m in from the gate and is closing`);
+});
+
+test('the default volley hits harder', async (t) => {
+  t.press('start');
+  await t.until(() => t.find('Director').state === 'wave', { within: 3 });
+  t.expect(t.find('Player').damage).toBe(2); // the baseline is no longer tickle damage
+});
+
+test('a rocket blast damages every shape near the impact', async (t) => {
+  t.press('start');
+  await t.until(() => t.find('Director').state === 'wave', { within: 3 });
+  const d = t.find('Director');
+  d.queue.length = 0; // only my two spawns, no wave traffic to confuse the slice
+  const n0 = t.tree.getNodesInGroup('enemy').length;
+  d.spawnAt('spark', { x: 4, z: 4 });   // the direct target
+  d.spawnAt('spark', { x: 5.2, z: 4 }); // safely beside it, in blast range only
+  await t.wait(0.2);
+  const spawned = t.tree.getNodesInGroup('enemy').slice(n0);
+  for (const e of spawned) e.speed = 0; // hold still so the geometry is exact
+  const near = spawned[1];
+  t.expect(near).toBeTruthy();
+  const p = t.find('Player');
+  const rocket = bulletScene.instantiate({
+    position: [2, 0.5, 4], dirX: 1, dirZ: 0, speed: 8, life: 2,
+    damage: 1, style: 'rocket', color: '#ffb35c', radius: 0.26, aoe: 2, blast: 3,
+  });
+  p.getParent().addChild(rocket);
+  await t.until(() => near.hp <= 0, { within: 3 }); // only the blast could reach it
+  t.log('the blast carried past the target and took the neighbour with it');
+});
+
+test('the prism beam cuts every shape on its line', async (t) => {
+  t.press('start');
+  await t.until(() => t.find('Director').state === 'wave', { within: 3 });
+  const d = t.find('Director');
+  d.queue.length = 0; // no fresh spawns muddying the count
+  const n0 = t.tree.getNodesInGroup('enemy').length;
+  d.spawnAt('spark', { x: 3, z: 5 });
+  d.spawnAt('spark', { x: 5.5, z: 5 }); // both straight along +X from the wizard
+  await t.wait(0.2);
+  const line = t.tree.getNodesInGroup('enemy').slice(n0);
+  t.expect(line.length).toBe(2);
+  const p = t.find('Player');
+  p.beamStacks = 1;
+  p.spawnBeam(Math.PI / 2); // sin=1, cos=0: straight down +X
+  await t.until(() => line.every((e) => e.hp <= 0), { within: 2 });
+  t.log('one cut took both shapes on the line');
+});
+
+test('a sub drop shockwave sweeps shapes off its band', async (t) => {
+  t.press('start');
+  await t.until(() => t.find('Director').state === 'wave', { within: 3 });
+  const d = t.find('Director');
+  d.spawnAt('spark', { x: 1.6, z: 5 }); // just outside the wizard's body, inside the sweep
+  await t.wait(0.2);
+  const e = t.tree.getNodesInGroup('enemy').find((n) => n.kind === 'spark' && Math.abs(n.position.x - 1.6) < 0.5);
+  t.expect(e).toBeTruthy();
+  const p = t.find('Player');
+  p.bassStacks = 1;
+  p.spawnShock();
+  await t.until(() => e.hp < 2, { within: 2 });
+  t.log('the bass ring took a shape off its feet');
+});
+
+test('evolved Shatter rounds burst chilled shapes into ice', async (t) => {
+  t.press('start');
+  await t.until(() => t.find('Director').state === 'wave', { within: 3 });
+  const p = t.find('Player');
+  p.frostStacks = 3; // maxed: the evolution flips on
+  p.syncHud();
+  t.expect(t.tree.flags?.shatter).toBe(true);
+  const d = t.find('Director');
+  d.queue.length = 0; // only my spawn, so the slice can't grab a gate enemy whose shards would pop on the edge
+  const n0 = t.tree.getNodesInGroup('enemy').length;
+  d.spawnAt('spark', { x: 4, z: -4 });
+  await t.wait(0.2);
+  const spawned = t.tree.getNodesInGroup('enemy').slice(n0);
+  for (const e of spawned) e.speed = 0; // hold still while we chill and kill it
+  const e = spawned[spawned.length - 1];
+  e.slowT = 2; // chilled by frost
+  e.takeHit(999, { x: 0, z: 1 });
+  const shards = t.tree.getNodesInGroup('bullet').filter((b) => !b.hostile && b.style === 'crystal');
+  t.expect(shards.length).toBeGreaterThanOrEqual(6);
+  t.log('the chilled shape shattered into six ice shards');
+});
+
+test('bosses hunt the wizard instead of stealing babies', async (t) => {
+  t.press('start');
+  await t.until(() => t.find('Director').state === 'wave', { within: 3 });
+  const d = t.find('Director');
+  d.queue.length = 0; // no minions muddying the baby counts
+  const h = t.find('Home');
+  const p = t.find('Player');
+  d.spawnBoss('subwoofer');
+  const boss = d.bossNode;
+  await t.wait(0.4);
+  const startDist = Math.hypot(boss.position.x - p.position.x, boss.position.z - p.position.z);
+  await t.wait(2.5); // no input: the wizard stands still, so the chase is unambiguous
+  const endDist = Math.hypot(boss.position.x - p.position.x, boss.position.z - p.position.z);
+  t.expect(endDist).toBeLessThan(startDist); // it crossed the room toward the wizard…
+  t.expect(h.carriedCount).toBe(0);          // …and never touched a baby on the way
+  t.expect(h.lostCount).toBe(0);
+  t.log(`the boss closed from ${startDist.toFixed(1)} m to ${endDist.toFixed(1)} m hunting the wizard`);
+});
+
+test('hearts fade after a few seconds instead of piling up', async (t) => {
+  t.press('start');
+  await t.until(() => t.find('Director').state === 'wave', { within: 3 });
+  const d = t.find('Director');
+  d.queue.length = 0;
+  const n0 = t.tree.getNodesInGroup('enemy').length;
+  d.spawnAt('spark', { x: 4, z: 4 });
+  await t.wait(0.2);
+  const e = t.tree.getNodesInGroup('enemy')[n0];
+  e.drop = 1;
+  e.takeHit(999, { x: 0, z: 1 });
+  await t.until(() => t.tree.find('Heart'), { within: 3 });
+  const heart = t.tree.find('Heart');
+  t.expect(heart.life).toBeLessThanOrEqual(8); // a window, not forever
+  heart.life = 0.2;                            // fast-forward the fade
+  await t.until(() => !t.tree.find('Heart'), { within: 3 });
+  t.log('the unclaimed heart blinked out and was gone');
+});
+
+test('longshot stacks stretch how far shots fly', async (t) => {
+  t.press('start');
+  await t.until(() => t.find('Director').state === 'wave', { within: 3 });
+  const p = t.find('Player');
+  p.rangeStacks = 2; // +60% flight time on every shot
+  p.spawnShot(Math.PI / 2, '#6fd8ff', 14, 1.6, 2, 0.16);
+  const b = t.tree.getNodesInGroup('bullet').filter((x) => !x.hostile).pop();
+  t.expect(b.life).toBeCloseTo(1.6 * 1.6, 2); // the volley's base life, stretched
 });

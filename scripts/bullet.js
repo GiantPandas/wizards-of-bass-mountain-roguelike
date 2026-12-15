@@ -27,20 +27,25 @@ export class Bullet extends Node3D {
   burn = false;  // sets shapes alight on a hit
   splits = 0;    // children it bursts into when it bites
   chain = 0;     // extra shapes the hit arcs onto
+  aoe = 0;       // rocket blast radius
+  blast = 0;     // damage the blast itself deals
 
   ready() {
     const mat = new THREE.MeshBasicMaterial({ color: this.color, toneMapped: false });
     let geo;
     if (this.style === 'crystal') geo = new THREE.IcosahedronGeometry(this.radius + 0.06, 0);
-    else if (this.style === 'arrow') {
-      geo = new THREE.ConeGeometry(this.radius * 0.9, 0.5, 8);
-      geo.rotateX(Math.PI / 2); // tip along +Z, the way it flies
+    else if (this.style === 'arrow' || this.style === 'rocket') {
+      // a cone reads as the projectile from above: tip along +Z, the way it flies
+      geo = new THREE.ConeGeometry(this.style === 'rocket' ? this.radius * 1.15 : this.radius * 0.9, 0.5, this.style === 'rocket' ? 10 : 8);
+      geo.rotateX(Math.PI / 2);
     } else if (this.style === 'pulse') geo = new THREE.SphereGeometry(this.radius, 16, 12);
     else if (this.style === 'shardlet') geo = new THREE.TetrahedronGeometry(this.radius + 0.06);
     else geo = new THREE.SphereGeometry(this.radius, 12, 10);
     this.mesh = new THREE.Mesh(geo, mat);
     this.add(this.mesh);
-    this.trailColor = this.style === 'ember' ? '#ff8a4f' : this.color;
+    // rockets drag a smoke wake; everything else ribbons its own colour
+    this.trailColor =
+      this.style === 'ember' ? '#ff8a4f' : this.style === 'rocket' ? '#9a92a6' : this.color;
     this.covers = obstacles();
     this._hit = new Set();
     this.trailT = 0;
@@ -48,7 +53,10 @@ export class Bullet extends Node3D {
 
   process(dt) {
     this.life -= dt;
-    if (this.life <= 0) return this.pop();
+    if (this.life <= 0) {
+      if (this.aoe > 0) this.explode(); // airburst at the end of its fuse
+      return this.pop();
+    }
 
     // seekers bend toward the nearest shape, so misses curve back into hits
     if (this.homing > 0 && !this.hostile) {
@@ -81,6 +89,7 @@ export class Bullet extends Node3D {
     for (const o of this.covers) {
       if (Math.abs(nx - o.x) < o.hx + this.radius && Math.abs(nz - o.z) < o.hz + this.radius) {
         this.spark('#9a8fb8', 4, 2.5, 0.25); // dust where it buried itself
+        if (this.aoe > 0) this.explode();
         return this.pop();
       }
     }
@@ -94,24 +103,25 @@ export class Bullet extends Node3D {
         nx = this.position.x + this.dirX * this.speed * dt;
         nz = this.position.z + this.dirZ * this.speed * dt;
       } else {
+        if (this.aoe > 0) this.explode();
         return this.pop();
       }
     }
     this.position.set(nx, 0.5, nz);
 
-    // the ribbon: one fading sparkle per blink behind the bullet
+    // the ribbon: rockets drag a rising smoke wake, everything else one sparkle per blink
     this.trailT -= dt;
     if (this.trailT <= 0) {
-      this.trailT = 0.045;
+      this.trailT = this.style === 'rocket' ? 0.05 : 0.045;
       const fxn = fx(this.tree);
       if (fxn) {
-        fxn.burst(this.position.x, 0.5, this.position.z, {
-          color: this.trailColor, count: 1, speed: 0.4, life: 0.28, drag: 2, grav: 0,
-        });
+        fxn.burst(this.position.x, 0.5, this.position.z, this.style === 'rocket'
+          ? { color: this.trailColor, count: 3, speed: 0.9, life: 0.6, drag: 1.6, grav: -2 }
+          : { color: this.trailColor, count: 1, speed: 0.4, life: 0.28, drag: 2, grav: 0 });
       }
     }
-    // spin and throb so nothing looks like a static dot
-    if (this.style === 'arrow') this.mesh.rotation.y = Math.atan2(this.dirX, this.dirZ);
+    // spin and throb so nothing looks like a static dot; cones fly point-first
+    if (this.style === 'arrow' || this.style === 'rocket') this.mesh.rotation.y = Math.atan2(this.dirX, this.dirZ);
     else {
       this.mesh.rotation.x += dt * 5;
       this.mesh.rotation.z += dt * 3;
@@ -146,6 +156,11 @@ export class Bullet extends Node3D {
             }
           }
           this.chainHit(e);
+          if (this.aoe > 0) {
+            // the rocket detonates on contact: no splitting, just a crater of damage
+            this.explode();
+            return this.pop();
+          }
           if (this.splits > 0) this.split();
           if (this.pierce > 0) this.pierce--;
           else return this.pop();
@@ -220,6 +235,25 @@ export class Bullet extends Node3D {
       });
     }
     this.spark(this.color, 5, 3.5, 0.25);
+  }
+
+  /** the rocket goes off: fire, a white core, and damage to every shape in the blast */
+  explode() {
+    const p = this.globalPosition;
+    sfx(this.tree, 'explode', { at: p, volume: 0.55 });
+    const fxn = fx(this.tree);
+    if (fxn) {
+      fxn.burst(p.x, 0.6, p.z, { color: '#ff8a4f', count: 26, speed: 7, life: 0.55, grav: 6 });
+      fxn.burst(p.x, 0.8, p.z, { color: '#ffe9c9', count: 12, speed: 4, life: 0.35, grav: 4 });
+    }
+    const r = this.aoe;
+    const dmg = this.blast || this.damage * 2;
+    for (const e of this.tree.getNodesInGroup('enemy')) {
+      const dx = e.globalPosition.x - p.x;
+      const dz = e.globalPosition.z - p.z;
+      const d = Math.hypot(dx, dz);
+      if (d < r + e.radius) e.takeHit(dmg, { x: dx / (d || 1), z: dz / (d || 1) });
+    }
   }
 
   /** a little sparkle at the bullet's spot */

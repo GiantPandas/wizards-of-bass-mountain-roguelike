@@ -75,4 +75,10 @@ export const sounds = {
   chime: [0.9, 0.015, 1046, 0.004, 0.12, 0.3, 1, 1.5, , , 1568, 0.1, , , , , 0.12],
   // bright electric snap for chain lightning
   zap: [0.7, 0.001, 1500, 0.002, 0.04, 0.07, 0, 2.5, -0.6, , , , , , 0.05],
+  // rocket launch: a soft muffled thump with a breath of noise
+  launch: [0.7, 0.01, 200, 0.008, 0.07, 0.14, 1, 1.1, 0.35, , , , , , 0.12],
+  // sub drop: a short deep bass dive you feel more than hear
+  boom: [0.9, 0.008, 96, 0.02, 0.16, 0.3, 0, 1, -0.5, , , , , , 0.14],
+  // glassy crackle for shatter evolutions
+  shatter: [0.55, 0.002, 1800, 0.004, 0.06, 0.12, 0, 3, -0.8, , , , , , 0.06],
 };
