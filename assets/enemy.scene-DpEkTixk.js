@@ -1,0 +1,1 @@
+import{t as e}from"./rolldown-runtime-P3Pd_6ND.js";import{f as t,i as n}from"./draum-main-Cqkdsaw8.js";import"./draum-yl4WaEy8.js";import{t as r}from"./enemy-Bw7M8s40.js";var i=e({default:()=>a}),a=t(r,{name:`Enemy`,groups:[`enemy`],layer:2,mask:5},[t(n,{shape:`capsule`,radius:.45,height:1})]);export{i as n,a as t};

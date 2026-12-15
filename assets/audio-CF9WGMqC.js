@@ -1,0 +1,1 @@
+import{t as e}from"./rolldown-runtime-P3Pd_6ND.js";var t=e({audioSettings:()=>n,sfx:()=>r}),n={sfx:.85,music:.7};function r(e,t,r={}){e.playSound(t,{...r,volume:(r.volume??1)*n.sfx})}export{t as n,r,n as t};

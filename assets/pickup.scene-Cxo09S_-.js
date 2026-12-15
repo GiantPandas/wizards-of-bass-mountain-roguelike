@@ -1,0 +1,1 @@
+import{t as e}from"./rolldown-runtime-P3Pd_6ND.js";import{f as t,i as n}from"./draum-main-Cqkdsaw8.js";import"./draum-yl4WaEy8.js";import{t as r}from"./pickup-ChgMZOYK.js";var i=e({default:()=>a}),a=t(r,{name:`Heart`,mask:4},[t(n,{name:`Trigger`,shape:`sphere`,radius:.7})]);export{i as n,a as t};

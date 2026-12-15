@@ -1,0 +1,1 @@
+import{t as e}from"./rolldown-runtime-P3Pd_6ND.js";import{f as t}from"./draum-main-Cqkdsaw8.js";import"./draum-yl4WaEy8.js";import{t as n}from"./beam-BjRUxry2.js";var r=e({default:()=>i}),i=t(n,{name:`Beam`,groups:[`beam`]});n.spawnFromScene=e=>i.instantiate(e);export{i as n,r as t};
