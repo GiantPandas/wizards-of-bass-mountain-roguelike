@@ -1,0 +1,1 @@
+import{c as e,o as t}from"./draum-main-BP1TdWFv.js";import"./draum-MFRWbNot.js";var n=class extends e{processMode=`always`;process(){t.isActionJustPressed(`pause`)&&(this.tree.paused=!this.tree.paused,this.tree.ui.show(`#paused`,this.tree.paused))}};export{n as PauseMenu};

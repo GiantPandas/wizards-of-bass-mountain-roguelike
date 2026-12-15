@@ -1,0 +1,101 @@
+<!-- The HUD, drawn over the game. Scripts change it with tree.ui.set / ui.show / ui.style. -->
+<style>
+  html, body { margin: 0; background: #0a0512; }
+  canvas { cursor: crosshair; }
+  .panel { background: #241038ee; border: 2px solid #6a4fb8; border-radius: 14px; box-shadow: 0 6px 24px #000a; }
+  #logo { position: absolute; left: 18px; top: 12px; font: 800 22px system-ui, sans-serif; color: #ffd23e;
+          text-shadow: 0 2px 0 #7a2a8a, 0 4px 10px #000; line-height: 1.05; pointer-events: none; }
+  #logo small { display: block; font: 700 12px system-ui; color: #ff9ad5; letter-spacing: 2px; }
+  #topRight { position: absolute; right: 18px; top: 12px; text-align: right; pointer-events: none; }
+  #hearts { color: #ff4f8a; font-size: 26px; letter-spacing: 4px; text-shadow: 0 2px 6px #000a; }
+  #shieldBadge { color: #6fd8ff; font-size: 17px; margin-left: 8px; text-shadow: 0 2px 6px #000a; }
+  #waveBadge { display: inline-block; margin-top: 4px; padding: 4px 14px; background: #241038ee;
+               border: 2px solid #6a4fb8; border-radius: 8px; color: #fff; font: 800 16px system-ui; }
+  #weaponBadge { position: absolute; left: 18px; bottom: 14px; padding: 5px 14px; background: #241038cc;
+                 border: 2px solid #6a4fb8; border-radius: 8px; color: #cbb8ff; font: 700 14px system-ui; pointer-events: none; }
+  #banner { position: absolute; left: 0; right: 0; top: 84px; text-align: center; pointer-events: none;
+            font: 900 44px system-ui, sans-serif; color: #ffd23e; text-shadow: 0 3px 0 #7a2a8a, 0 8px 18px #000; }
+  #toast { position: absolute; left: 0; right: 0; top: 146px; text-align: center; pointer-events: none;
+           font: 700 20px system-ui; color: #ff9ad5; text-shadow: 0 2px 8px #000; }
+  .overlay { position: absolute; inset: 0; display: grid; place-items: center; background: #0a0512b8; }
+  #upgradeBox { text-align: center; padding: 22px 26px; }
+  #upgradeTitle { font: 900 28px system-ui; color: #ffd23e; text-shadow: 0 2px 0 #7a2a8a; margin-bottom: 16px; }
+  #cards { display: flex; gap: 14px; }
+  .card { width: 176px; padding: 14px 12px; background: #1b0d2c; border: 3px solid #6a4fb8; border-radius: 12px;
+          color: #fff; font: 600 14px system-ui; cursor: pointer; }
+  .card .icon { font-size: 34px; color: #6fd8ff; line-height: 1.2; }
+  .card .name { font: 800 17px system-ui; color: #ffd23e; margin: 6px 0 4px; }
+  .card .desc { color: #cbb8ff; min-height: 38px; }
+  .hint { margin-top: 12px; color: #9d8ac8; font: 600 13px system-ui; }
+  #bossbar { position: absolute; left: 50%; transform: translateX(-50%); bottom: 18px; width: 540px; text-align: center; pointer-events: none; }
+  #bossName { font: 800 16px system-ui; color: #ff9ad5; text-shadow: 0 2px 6px #000; margin-bottom: 4px; }
+  #bossTrack { height: 16px; background: #241038; border: 2px solid #6a4fb8; border-radius: 8px; overflow: hidden; }
+  #bossFill { height: 100%; width: 100%; background: linear-gradient(90deg, #ff4f8a, #c03cff); }
+  #titleBox, #overBox, #winBox, #pausedBox { text-align: center; padding: 26px 36px; max-width: 640px; }
+  h1.big { font: 900 38px system-ui; color: #ffd23e; text-shadow: 0 3px 0 #7a2a8a, 0 8px 18px #000; margin: 0 0 10px; }
+  .sub { color: #cbb8ff; font: 600 15px system-ui; margin: 8px 0; }
+  .keys { color: #9d8ac8; font: 600 13px system-ui; line-height: 1.8; }
+  button.go { margin-top: 16px; padding: 10px 28px; font: 800 18px system-ui; color: #1b0d2c;
+              background: #ffd23e; border: 0; border-radius: 10px; cursor: pointer; }
+</style>
+
+<div id="logo"><small>The Wizards of</small>Bass Mountain</div>
+<div id="topRight">
+  <span id="hearts">♥♥♥</span><span id="shieldBadge" style="display: none"></span>
+  <div><span id="waveBadge">WAVE 1/20</span></div>
+</div>
+<div id="weaponBadge">✦ Star Blaster</div>
+<div id="banner" style="display: none"></div>
+<div id="toast" style="display: none"></div>
+
+<div id="bossbar" style="display: none">
+  <div id="bossName">Mini Boss</div>
+  <div id="bossTrack"><div id="bossFill"></div></div>
+</div>
+
+<div id="upgrade" class="overlay" style="display: none">
+  <div id="upgradeBox" class="panel">
+    <div id="upgradeTitle">Choose an Upgrade!</div>
+    <div id="cards">
+      <div class="card" id="card0" data-action="pick1"><div class="icon"></div><div class="name"></div><div class="desc"></div></div>
+      <div class="card" id="card1" data-action="pick2"><div class="icon"></div><div class="name"></div><div class="desc"></div></div>
+      <div class="card" id="card2" data-action="pick3"><div class="icon"></div><div class="name"></div><div class="desc"></div></div>
+    </div>
+    <div class="hint">click a card · press 1 2 3 · arrows or d-pad + Enter</div>
+  </div>
+</div>
+
+<div id="title" class="overlay">
+  <div id="titleBox" class="panel">
+    <h1 class="big">The Wizards of Bass Mountain</h1>
+    <div class="sub">Shapes are coming through the hallways for the baby circles. Hold them off for 20 waves.</div>
+    <div class="keys">
+      Move: WASD / arrows / left stick · Aim: mouse or right stick (push it to auto-fire)<br>
+      Fire: hold left click or Space · Dash: Shift or RB · Pause: Esc
+    </div>
+    <button class="go" data-action="start">Start the defence</button>
+  </div>
+</div>
+
+<div id="gameover" class="overlay" style="display: none">
+  <div id="overBox" class="panel">
+    <h1 class="big" style="color: #ff4f8a">The mountain fell</h1>
+    <div class="sub" id="gameoverReason"></div>
+    <button class="go" data-action="retry">Try again (R)</button>
+  </div>
+</div>
+
+<div id="win" class="overlay" style="display: none">
+  <div id="winBox" class="panel">
+    <h1 class="big">The Grand Deca is beaten!</h1>
+    <div class="sub" id="winStats"></div>
+    <button class="go" data-action="retry">Play again</button>
+  </div>
+</div>
+
+<div id="paused" class="overlay" style="display: none">
+  <div id="pausedBox" class="panel">
+    <h1 class="big">Paused</h1>
+    <div class="sub">Esc or Start to resume</div>
+  </div>
+</div>
