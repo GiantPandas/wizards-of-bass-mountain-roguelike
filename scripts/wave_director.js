@@ -135,14 +135,10 @@ export class WaveDirector extends Node3D {
 
   spawnBoss(kind) {
     const k = KINDS[kind];
-    // the boss comes through a gate and materialises just inside the room on that gate's axis,
-    // big enough shapes and all: never wedged in a hallway wall
+    // the boss comes in through a gate like every other shape: it spawns at the door's
+    // mouth in the tunnel and walks itself into the room
     const d = DOORS[this.wave % DOORS.length];
-    const pos =
-      Math.abs(d.x) > Math.abs(d.z)
-        ? { x: Math.sign(d.x) * (ROOM.maxX - 3), z: 0 }
-        : { x: 0, z: Math.sign(d.z) * (ROOM.maxZ - 3) };
-    const e = enemyScene.instantiate({ position: [pos.x, 0.6, pos.z], ...k, kind });
+    const e = enemyScene.instantiate({ position: [d.x, 0.6, d.z], ...k, kind });
     e.on('died', (info) => this.onEnemyDied(info));
     this.bossNode = e;
     this.getParent().addChild(e);

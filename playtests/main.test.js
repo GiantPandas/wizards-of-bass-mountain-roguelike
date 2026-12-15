@@ -205,3 +205,17 @@ test('all babies escaped and their ghosts faded ends the run', async (t) => {
   // …but once all three fade untouched, the shapes have every circle for good
   await t.until(() => t.find('Director').state === 'over', { within: 12 });
 });
+
+test('the boss walks in through a gate like everyone else', async (t) => {
+  t.press('start');
+  await t.until(() => t.find('Director').state === 'wave', { within: 3 });
+  const d = t.find('Director');
+  d.spawnBoss('deca'); // the widest shape there is, radius 2.4, through a 4 m wide tunnel
+  const b = d.bossNode;
+  t.expect(b).toBeTruthy();
+  const startDist = Math.hypot(b.position.x, b.position.z);
+  // it must make real progress from the door mouth into the room, not wedge in the hall
+  await t.until(() => Math.hypot(b.position.x, b.position.z) < 8, { within: 15 });
+  t.expect(Math.hypot(b.position.x, b.position.z)).toBeLessThan(startDist);
+  t.log(`the Grand Deca walked ${startDist.toFixed(1)} m in from the gate and is closing`);
+});
